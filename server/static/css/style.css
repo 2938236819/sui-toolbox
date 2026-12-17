@@ -1,0 +1,75 @@
+/* 素材工具箱 · 全部样式（class 驱动） */
+:root {
+  --bg: #1e1e24;
+  --panel: #26262e;
+  --panel-2: #2e2e38;
+  --line: #444;
+  --text: #ddd;
+  --text-dim: #999;
+  --text-faint: #777;
+  --accent: #c9a05a;
+  --accent-dark: #2a1e0e;
+  --danger: #e07a6a;
+  --ok: #9cc7e0;
+  --ok-bg: #3d5a3d;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font-family: "PingFang SC", sans-serif; min-height: 100vh; display: flex; }
+
+/* ---- 侧栏 ---- */
+.sidebar { width: 230px; background: var(--panel); padding: 20px 14px; flex: none; }
+.sidebar__brand { font-size: 18px; color: #e8d9a0; margin-bottom: 18px; font-weight: normal; }
+.tool-card { padding: 12px 14px; border-radius: 10px; cursor: pointer; margin-bottom: 10px; }
+.tool-card:hover { background: #32323c; }
+.tool-card--on { background: #3d3d4a; border-left: 3px solid var(--accent); }
+.tool-card__nm { font-size: 15px; color: #eee; }
+.tool-card__ds { font-size: 12px; color: #888; margin-top: 4px; line-height: 1.5; }
+.sidebar__ai-hint { font-size: 12px; color: var(--text-faint); margin-top: 24px; line-height: 1.8; }
+
+/* ---- 主区 ---- */
+.main { flex: 1; padding: 26px 34px; max-width: 880px; }
+.main__title { font-size: 20px; color: #eee; margin-bottom: 6px; font-weight: normal; }
+.main__desc { color: var(--text-dim); font-size: 13px; margin-bottom: 22px; line-height: 1.6; }
+
+/* ---- 拖拽上传区 ---- */
+.dropzone { border: 2px dashed var(--line); border-radius: 12px; padding: 26px; text-align: center;
+  color: var(--text-dim); font-size: 13px; cursor: pointer; transition: border-color .15s, background .15s; }
+.dropzone:hover { border-color: #666; }
+.dropzone--over { border-color: var(--accent); background: rgba(201, 160, 90, .08); color: var(--accent); }
+.dropzone__icon { font-size: 26px; margin-bottom: 8px; color: #666; }
+.dropzone--over .dropzone__icon { color: var(--accent); }
+.dropzone__hint { font-size: 12px; color: var(--text-faint); margin-top: 8px; }
+.file-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.file-chip { background: var(--panel-2); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--text);
+  display: flex; align-items: center; gap: 8px; }
+.file-chip__x { cursor: pointer; color: #888; padding: 0 2px; }
+.file-chip__x:hover { color: var(--danger); }
+.file-chip--ref { border: 1px solid var(--accent); color: #e8d9a0; }
+
+/* ---- 参数 ---- */
+.param { margin: 16px 0 6px; }
+.param__label { display: block; font-size: 13px; color: #aaa; margin-bottom: 6px; }
+.param__label--inline { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; cursor: pointer; }
+.param__input { background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  padding: 9px 12px; border-radius: 8px; font-size: 13px; width: 100%; }
+.param__checkbox { width: auto; }
+
+/* ---- 按钮 ---- */
+.btn-go { margin-top: 22px; width: 100%; padding: 13px; font-size: 15px; background: var(--accent);
+  color: var(--accent-dark); border: none; border-radius: 10px; cursor: pointer; letter-spacing: 4px; }
+.btn-go:hover { background: #dab26a; }
+.btn-go:disabled { opacity: .5; cursor: wait; }
+
+/* ---- 结果 ---- */
+.result { margin-top: 26px; }
+.result__zip { display: inline-block; background: var(--ok-bg); color: #cfe8cf; padding: 10px 16px;
+  border-radius: 8px; text-decoration: none; font-size: 14px; margin-bottom: 14px; }
+.result__title { font-size: 15px; color: var(--accent); margin-bottom: 10px; font-weight: normal; }
+.file-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.file-list__item { display: block; background: var(--panel-2); color: var(--ok); font-size: 12px;
+  padding: 8px 12px; border-radius: 8px; text-decoration: none; }
+.file-list__item:hover { background: #3a3a46; }
+
+/* ---- 错误 ---- */
+.error { color: var(--danger); font-size: 13px; margin-top: 14px; }
