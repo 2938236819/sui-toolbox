@@ -30,11 +30,12 @@ def alpha_crop(img: Image.Image) -> Image.Image:
     return img.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
 
 
-def align(files: list, anchor: str, ref: str | None = None) -> list:
-    imgs = [alpha_crop(drop_ghost(Image.open(f).convert("RGBA"))) for f in files]
-    if ref:  # 统一比例：所有帧内容等比缩放到基准帧的内容高度（如行走帧的身高）
-        ref_img = alpha_crop(drop_ghost(Image.open(ref).convert("RGBA")))
-        target_h = ref_img.size[1]
+def align_images(imgs: list, anchor: str, ref_img: Image.Image | None = None) -> list:
+    """内存版：输入 PIL Image 列表，输出对齐后的 Image 列表（API/网页用）"""
+    imgs = [alpha_crop(drop_ghost(i)) for i in imgs]
+    if ref_img is not None:  # 统一比例：所有帧内容等比缩放到基准帧的内容高度（如行走帧的身高）
+        ref_c = alpha_crop(drop_ghost(ref_img))
+        target_h = ref_c.size[1]
         imgs = [
             i.resize((max(1, round(i.size[0] * target_h / i.size[1])), target_h), Image.LANCZOS)
             for i in imgs
@@ -51,6 +52,13 @@ def align(files: list, anchor: str, ref: str | None = None) -> list:
         canvas.alpha_composite(i, (x, y))
         out.append(canvas)
     return out
+
+
+def align(files: list, anchor: str, ref: str | None = None) -> list:
+    """文件版：CLI 用。内存版 align_images 供 API 调用。"""
+    imgs = [Image.open(f).convert("RGBA") for f in files]
+    ref_img = Image.open(ref).convert("RGBA") if ref else None
+    return align_images(imgs, anchor, ref_img)
 
 
 def main() -> None:

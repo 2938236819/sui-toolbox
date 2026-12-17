@@ -15,6 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent / "tools"))
 import align_frames  # noqa: E402
+from align_frames import align_images  # noqa: E402
 import sheet_cut  # noqa: E402
 import ui_cut  # noqa: E402
 
@@ -105,8 +106,8 @@ async def api_align(files: list[UploadFile] = File(...), anchor: str = Form("bot
 
 @app.post("/api/sheet-cut")
 async def api_sheet_cut(file: UploadFile = File(...), cols: int = Form(...), rows: int = Form(...),
-                        inset: int = Form(4), out_prefix: str = Form("frame")):
-    """切帧抠图：网格切格 → 抠底色 → 统一画布底部中心对齐"""
+                        inset: int = Form(4), out_prefix: str = Form("frame"), center: bool = Form(False)):
+    """切帧抠图：网格切格 → 抠底色 → 统一画布（center=true 时每格内容上下左右居中）"""
     jid = job_id()
     paths = save_uploads([file], jid)
     img = Image.open(paths[0]).convert("RGBA")
@@ -114,8 +115,9 @@ async def api_sheet_cut(file: UploadFile = File(...), cols: int = Form(...), row
     for row in range(rows):
         for col in range(cols):
             frames.append(sheet_cut.matte_background(sheet_cut.cut_frame(img, col, row, cols, rows, inset)))
+    unified = align_images(frames, "center") if center else unify_canvas(frames)
     names = []
-    for n, f in enumerate(unify_canvas(frames)):
+    for n, f in enumerate(unified):
         name = f"{out_prefix}_{n}.png"
         save_out(jid, name, img=f)
         names.append(name)
