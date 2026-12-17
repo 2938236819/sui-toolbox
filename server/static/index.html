@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>素材工具箱</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#1e1e24; color:#ddd; font-family:"PingFang SC",sans-serif; min-height:100vh; display:flex; }
+  aside { width:230px; background:#26262e; padding:20px 14px; }
+  aside h1 { font-size:18px; color:#e8d9a0; margin-bottom:18px; font-weight:normal; }
+  .tool { padding:12px 14px; border-radius:10px; cursor:pointer; margin-bottom:10px; }
+  .tool:hover { background:#32323c; }
+  .tool.on { background:#3d3d4a; border-left:3px solid #c9a05a; }
+  .tool .nm { font-size:15px; color:#eee; }
+  .tool .ds { font-size:12px; color:#888; margin-top:4px; line-height:1.5; }
+  main { flex:1; padding:26px 34px; max-width:860px; }
+  h2 { font-size:20px; color:#eee; margin-bottom:6px; font-weight:normal; }
+  .desc { color:#999; font-size:13px; margin-bottom:22px; line-height:1.6; }
+  label { display:block; font-size:13px; color:#aaa; margin:16px 0 6px; }
+  input[type=file], input[type=number], select { background:#2e2e38; border:1px solid #444; color:#ddd;
+    padding:9px 12px; border-radius:8px; font-size:13px; width:100%; }
+  input[type=file] { padding:7px; }
+  button.go { margin-top:22px; width:100%; padding:13px; font-size:15px; background:#c9a05a; color:#2a1e0e;
+    border:none; border-radius:10px; cursor:pointer; letter-spacing:4px; }
+  button.go:hover { background:#dab26a; }
+  button.go:disabled { opacity:.5; cursor:wait; }
+  .result { margin-top:26px; }
+  .result h3 { font-size:15px; color:#c9a05a; margin-bottom:10px; font-weight:normal; }
+  .files { display:flex; flex-wrap:wrap; gap:10px; }
+  .files a { display:block; background:#2e2e38; color:#9cc7e0; font-size:12px; padding:8px 12px;
+    border-radius:8px; text-decoration:none; }
+  .files a:hover { background:#3a3a46; }
+  .err { color:#e07a6a; font-size:13px; margin-top:14px; }
+  .zip { display:inline-block; background:#3d5a3d; color:#cfe8cf; padding:10px 16px; border-radius:8px;
+    text-decoration:none; font-size:14px; margin-bottom:14px; }
+  .hint { font-size:12px; color:#777; margin-top:6px; line-height:1.6; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>素材工具箱</h1>
+  <div id="tools"></div>
+  <div class="hint" style="margin-top:24px;">同一套接口给 AI 调：<br>接口文档 /docs<br>机器清单 /api/tools<br>AI 用 curl/fetch POST 文件即可</div>
+</aside>
+<main>
+  <h2 id="t-name"></h2>
+  <div class="desc" id="t-desc"></div>
+  <form id="form">
+    <div id="params"></div>
+    <label>上传素材（多选）</label>
+    <input type="file" id="files" multiple>
+    <div class="hint" id="multi-hint"></div>
+    <button class="go" id="go">开始处理</button>
+  </form>
+  <div class="err" id="err"></div>
+  <div class="result" id="result" style="display:none;">
+    <a class="zip" id="zip-link" href="#">⬇ 全部下载（zip）</a>
+    <h3>结果文件</h3>
+    <div class="files" id="file-list"></div>
+  </div>
+</main>
+<script>
+const API = "";
+let cur = null;
+
+async function init() {
+  const { tools } = await (await fetch(API + "/api/tools")).json();
+  const box = document.getElementById("tools");
+  tools.forEach((t, i) => {
+    const d = document.createElement("div");
+    d.className = "tool" + (i === 0 ? " on" : "");
+    d.innerHTML = `<div class="nm">${t.name}</div><div class="ds">${t.desc}</div>`;
+    d.onclick = () => {
+      document.querySelectorAll(".tool").forEach(x => x.classList.remove("on"));
+      d.classList.add("on");
+      pick(t);
+    };
+    box.appendChild(d);
+    if (i === 0) pick(t);
+  });
+}
+
+function pick(t) {
+  cur = t;
+  document.getElementById("t-name").textContent = t.name;
+  document.getElementById("t-desc").textContent = t.desc;
+  document.getElementById("result").style.display = "none";
+  document.getElementById("err").textContent = "";
+  const multi = t.id === "align-frames";
+  document.getElementById("files").multiple = multi;
+  document.getElementById("multi-hint").textContent =
+    multi ? "选多张帧一起对齐；文件名以 __ref_ 开头的那张作为身高/大小基准" : "单张上传";
+  const p = document.getElementById("params");
+  p.innerHTML = "";
+  if (t.id === "align-frames") {
+    p.innerHTML = `<label>锚点</label><select id="p-anchor">
+      <option value="bottom-center">底部中心（角色帧：脚贴地）</option>
+      <option value="center">内容中心（图标/框类）</option></select>`;
+  } else if (t.id === "sheet-cut") {
+    p.innerHTML = `<label>列数</label><input type="number" id="p-cols" value="7" min="1">
+      <label>行数</label><input type="number" id="p-rows" value="5" min="1">
+      <label>格内缩（避开网格线，像素）</label><input type="number" id="p-inset" value="4" min="0">
+      <label>输出文件名前缀</label><input id="p-prefix" value="frame">`;
+  } else if (t.id === "ui-cut") {
+    p.innerHTML = `<label>行数（元素按几行排列）</label><input type="number" id="p-rows" value="2" min="1">`;
+  }
+}
+
+document.getElementById("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("go");
+  const err = document.getElementById("err");
+  err.textContent = "";
+  btn.disabled = true;
+  try {
+    const fd = new FormData();
+    const fs = document.getElementById("files").files;
+    if (!fs.length) throw new Error("请先选择文件");
+    for (const f of fs) fd.append("files", f, f.name);
+    let url = "";
+    if (cur.id === "align-frames") {
+      url = "/api/align-frames";
+      fd.append("anchor", document.getElementById("p-anchor").value);
+    } else if (cur.id === "sheet-cut") {
+      url = "/api/sheet-cut";
+      fd.append("cols", document.getElementById("p-cols").value);
+      fd.append("rows", document.getElementById("p-rows").value);
+      fd.append("inset", document.getElementById("p-inset").value);
+      fd.append("out_prefix", document.getElementById("p-prefix").value);
+    } else {
+      url = "/api/ui-cut";
+      fd.append("rows", document.getElementById("p-rows").value);
+    }
+    const r = await fetch(url, { method: "POST", body: fd });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    const job = j.job;
+    document.getElementById("result").style.display = "block";
+    document.getElementById("zip-link").href = `/output/${job}.zip`;
+    const list = document.getElementById("file-list");
+    list.innerHTML = "";
+    j.files.forEach(f => {
+      const a = document.createElement("a");
+      a.href = `/output/${job}/${f}`;
+      a.textContent = f;
+      a.download = f;
+      list.appendChild(a);
+    });
+  } catch (ex) {
+    err.textContent = "处理失败：" + ex.message;
+  }
+  btn.disabled = false;
+};
+
+init();
+</script>
+</body>
+</html>
