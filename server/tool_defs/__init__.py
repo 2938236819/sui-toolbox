@@ -2,3 +2,5 @@
 from tool_defs import align_frames_tool  # noqa: F401
 from tool_defs import sheet_cut_tool  # noqa: F401
 from tool_defs import ui_cut_tool  # noqa: F401
+from tool_defs import remove_bg_tool  # noqa: F401
+from tool_defs import interpolate_tool  # noqa: F401
