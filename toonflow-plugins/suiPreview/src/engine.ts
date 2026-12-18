@@ -52,6 +52,7 @@ export interface Ctx {
   toggle: () => void;
   jump: (n: number) => void;
   pick: () => void;
+  paste: () => void; // 把剪贴板里的图片加进来
   frame: (i: number) => HTMLCanvasElement | null;
   localCount: Readonly<Ref<number>>;
   clearLocal: () => void;

@@ -20,15 +20,25 @@
       </div>
       <div v-else class="suiStage__empty">
         <span>一张精灵图按网格切；几张图按顺序当帧播</span>
-        <button
-          class="suiStage__pick nodrag nopan"
-          type="button"
-          title="可以一次选多张；也可以把图片拖进来，或选中这个节点后 ⌘V 粘贴"
-          @pointerdown.stop
-          @mousedown.stop
-          @dblclick.stop
-          @click.stop="ctx.pick()">选图片（可多选）</button>
-        <span class="suiStage__sub">也可以把图片拖进来，或选中这个节点后按 ⌘V 粘贴</span>
+        <span class="suiStage__btns">
+          <button
+            class="suiStage__pick nodrag nopan"
+            type="button"
+            title="可以一次选多张"
+            @pointerdown.stop
+            @mousedown.stop
+            @dblclick.stop
+            @click.stop="ctx.pick()">选图片（可多选）</button>
+          <button
+            class="suiStage__pick nodrag nopan"
+            type="button"
+            title="把剪贴板里的图片加进来"
+            @pointerdown.stop
+            @mousedown.stop
+            @dblclick.stop
+            @click.stop="ctx.paste()">粘贴</button>
+        </span>
+        <span class="suiStage__sub">也可以把图片直接拖进来</span>
       </div>
     </template>
     <div v-else-if="picking" class="suiStage__hint">{{ ctx.waiting.value ? "再点一下终点；按 Esc 取消" : "点两下选范围：先起点、后终点" }}</div>
@@ -117,6 +127,10 @@ onBeforeUnmount(() => {
 }
 .suiStage__empty {
   pointer-events: auto;
+}
+.suiStage__btns {
+  display: flex;
+  gap: 6px;
 }
 .suiStage__sub {
   color: var(--el-text-color-placeholder);

@@ -15,7 +15,26 @@
       @dragover="onDragOver"
       @drop="onDrop">
       <Stage>
-        <button class="suiIb suiIb--fs" type="button" title="全屏预览" aria-label="全屏预览" @click.stop="fs = true">
+        <!-- 接了图以后：角上三个小按钮 = 再选几张图、粘贴剪贴板里的图片、全屏（什么都没接时，画面中间有大按钮） -->
+        <button
+          v-if="count || isSheet"
+          class="suiIb suiIb--corner suiIb--line suiIb--pick"
+          type="button"
+          title="再加几张图（可多选）"
+          aria-label="再加几张图"
+          @click.stop="pick()">
+          <svg viewBox="0 0 12 12"><path d="M6 2.3H2.7a1.1 1.1 0 0 0-1.1 1.1v5.2a1.1 1.1 0 0 0 1.1 1.1h5.2a1.1 1.1 0 0 0 1.1-1.1V5.4M9.4 1.3v4M7.4 3.3h4" /></svg>
+        </button>
+        <button
+          v-if="count || isSheet"
+          class="suiIb suiIb--corner suiIb--line suiIb--paste"
+          type="button"
+          title="粘贴：把剪贴板里的图片加进来"
+          aria-label="粘贴剪贴板里的图片"
+          @click.stop="paste()">
+          <svg viewBox="0 0 12 12"><path d="M4.2 1.4h3.6v1.8H4.2zM3.6 2.3H2.8a1 1 0 0 0-1 1v6.4a1 1 0 0 0 1 1h6.4a1 1 0 0 0 1-1V3.3a1 1 0 0 0-1-1h-.8M3.6 5.4h4.8M3.6 7.2h3" /></svg>
+        </button>
+        <button class="suiIb suiIb--corner" type="button" title="全屏预览" aria-label="全屏预览" @click.stop="fs = true">
           <svg viewBox="0 0 12 12"><path d="M1.5 1.5h3.6V3H3v2.1H1.5zM6.9 1.5h3.6v3.6H9V3H6.9zM1.5 6.9H3V9h2.1v1.5H1.5zM9 6.9h1.5v3.6H6.9V9H9z" /></svg>
         </button>
       </Stage>
@@ -69,7 +88,7 @@ import { canvas, lendHandles } from "./canvas";
 /**
  * toonflow 节点：精灵预览（样稿里选的「样式 A」：卡片里直接播，角上能全屏）。
  * 接一张精灵图就按列数行数切开直接播（不用先处理），接「全部结果」就播整串帧；一张普通照片可以切成「整张一帧」原样看；
- * 本机的图可以选进来、⌘V 粘贴进来、拖进来，几张都行（几张就按顺序当几帧）。
+ * 本机的图可以选进来、粘贴进来、拖进来，几张都行（几张就按顺序当几帧）。
  * 「去底色」「底边对齐」只是试看，不生成文件。节点是透明的：右边两个出口把接进来的原样递给下游，可以串在线上。
  */
 const STORE = "sui-preview"; // 记住上次用的设置，下一个新节点直接沿用
@@ -316,9 +335,10 @@ const next = () => { setPlaying(false); if (count.value) clock.i = (clock.i + 1)
 const toggle = () => setPlaying(!playing.value);
 const jump = (n: number) => { setPlaying(false); clock.i = n; idx.value = n; redraw(); };
 
-// ---- 本机的图：选图、⌘V 粘贴、把文件拖进节点，都是「加进来」（想换一批，先点「本机 N 张 ×」）；几张就按顺序当几帧 ----
+// ---- 本机的图：选图、粘贴、把文件拖进节点，都是「加进来」（想换一批，先点「本机 N 张 ×」）；几张就按顺序当几帧 ----
 const fileInput = ref<HTMLInputElement>();
 const pick = () => fileInput.value?.click();
+const imageFiles = (list: ArrayLike<File> | undefined) => Array.from(list ?? []).filter(f => f.type.startsWith("image/"));
 async function addLocal(list: File[]) {
   const added: NodeMediaValue[] = [];
   for (const f of list) if (f.type.startsWith("image/")) added.push({ url: await files.uploadFile(f), mimeType: f.type || "image/png" });
@@ -334,8 +354,42 @@ async function onPicked(e: Event) {
 }
 const clearLocal = () => { local.value = []; void load(); };
 
+// 粘贴按钮：把剪贴板里的图片加进来。toonflow 桌面版把 ⌘V 自己用了（会把图片贴成一个图片节点），所以这里做成按钮。
+// 桌面版走 toonflow 的本机接口读剪贴板，浏览器里用浏览器自己的接口——和 toonflow 自己粘贴图片用的是同一套
+const DESKTOP = new URLSearchParams(location.search).get("desktop") === "1";
+async function clipboardImages(): Promise<File[]> {
+  if (DESKTOP) {
+    const r = await (await fetch("/api/desktop/clipboard/read", {
+      method: "POST", headers: { "x-toonflow-desktop": "1", "Content-Type": "application/json" }, body: JSON.stringify({ format: "files" }),
+    })).json() as { code?: number; message?: string; data?: { files?: { mimeType: string; data: string; name?: string }[] } };
+    if (r.code !== 200) throw new Error(r.message || "读取剪贴板失败");
+    return (r.data?.files ?? []).map(f => new File([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], f.name || "pasted.png", { type: f.mimeType }));
+  }
+  if (!navigator.clipboard?.read) throw new Error("当前环境读不了剪贴板");
+  const out: File[] = [];
+  for (const item of await navigator.clipboard.read()) {
+    for (const type of item.types.filter(t => t.startsWith("image/"))) {
+      out.push(new File([await item.getType(type)], `pasted-${out.length + 1}.${type.split("/")[1]}`, { type }));
+    }
+  }
+  return out;
+}
+const pasting = ref(false);
+async function paste() {
+  if (pasting.value) return;
+  pasting.value = true;
+  try {
+    const list = await clipboardImages();
+    if (!imageFiles(list).length) ElMessage.info("剪贴板里没有图片");
+    else await addLocal(list);
+  } catch (error) {
+    ElMessage.error(`粘贴失败：${message(error)}`);
+  } finally {
+    pasting.value = false;
+  }
+}
+
 // 拖文件进节点：只接图片文件（画布里拖节点、拖素材不算），别的不拦，照常交给画布
-const imageFiles = (list: FileList | undefined) => Array.from(list ?? []).filter(f => f.type.startsWith("image/"));
 function onDragOver(e: DragEvent) {
   if (!e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault(); // 不拦下 dragover，浏览器不让 drop
@@ -348,18 +402,6 @@ function onDrop(e: DragEvent) {
   e.stopPropagation();
   void addLocal(list);
 }
-// ⌘V 粘贴：只在这个节点被选中（或正在全屏看它）时才接剪贴板里的图片，别的粘贴照常交给画布。
-// 画布自己也在 document 上监听粘贴（会把图片贴成图片节点），所以在捕获阶段先接住、不再往下传
-function onPaste(e: ClipboardEvent) {
-  if (!node.selected && !fs.value) return;
-  const list = imageFiles(e.clipboardData?.files);
-  if (!list.length) return;
-  e.preventDefault();
-  e.stopPropagation();
-  void addLocal(list);
-}
-onMounted(() => document.addEventListener("paste", onPaste, true));
-onBeforeUnmount(() => document.removeEventListener("paste", onPaste, true));
 
 // 不是按网格切的时候，画面上这一串帧是哪来的
 const sourceNote = computed(() => {
@@ -461,7 +503,7 @@ nodeEvent.on("canConnect", (connection, { edges }) =>
 // 四个输入框的取值 / 写回用属性直接挂在这个对象上（不能展开进去：展开会把当时的值抄成固定数字）
 provide<Ctx>("suiPreview", Object.defineProperties({
   s, playing, idx, count, rowsInfo, colsInfo, isSheet, hasBg, loading, error, version, stages,
-  redraw, first, prev, next, toggle, jump, pick,
+  redraw, first, prev, next, toggle, jump, pick, paste,
   frame: i => (built.value.frames[i] ? view(built.value.frames[i], s, built.value) : null),
   localCount: computed(() => local.value.length),
   clearLocal,
@@ -554,11 +596,27 @@ nodeTools.register({
   height: 12px;
   fill: currentColor;
 }
-.suiIb--fs {
+.suiIb--corner {
   position: absolute;
   top: 6px;
   right: 6px;
   background: rgba(20, 20, 22, 0.72);
+}
+.suiIb--corner:hover {
+  background: rgba(60, 60, 66, 0.9);
+}
+.suiIb--paste {
+  right: 38px;
+}
+.suiIb--pick {
+  right: 70px;
+}
+.suiIb--line svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .suiFs {
   position: fixed;
