@@ -8,19 +8,10 @@
     <div v-if="ctx.loading.value" class="suiStage__msg">读取中…</div>
     <div v-else-if="ctx.exporting.value" class="suiStage__msg">{{ ctx.exportNote.value }}</div>
     <div v-else-if="ctx.error.value" class="suiStage__msg is-error" :title="ctx.error.value">{{ ctx.error.value }}</div>
-    <!-- 没有画面时分三种：上游接了但还没输出 / 精灵图按网格切不出东西 / 什么都没接 -->
-    <template v-else-if="!ctx.count.value">
-      <div v-if="ctx.waitingUpstream.value.length" class="suiStage__empty">
-        <span>上游「{{ ctx.waitingUpstream.value.join("」「") }}」还没有输出</span>
-        <span class="suiStage__sub">它运行之后，这里会自动播放</span>
-      </div>
-      <div v-else-if="ctx.isSheet.value" class="suiStage__empty">
-        <span>按 {{ ctx.s.cols }} × {{ ctx.s.rows }} 切不出有内容的格子</span>
-        <span class="suiStage__sub">改一下列数行数；普通照片不用切，打开「整张一帧」</span>
-      </div>
-      <div v-else class="suiStage__empty">
-        <span>一张精灵图按网格切；几张图按顺序当帧播</span>
-        <span class="suiStage__btns">
+    <!-- 没有画面时分三种：上游接了但还没输出 / 精灵图按网格切不出东西 / 什么都没接。三种都能直接放自己的图进来 -->
+    <div v-else-if="!ctx.count.value" class="suiStage__empty">
+      <span>{{ emptyTitle }}</span>
+      <span class="suiStage__btns">
           <button
             class="suiStage__pick nodrag nopan"
             type="button"
@@ -38,9 +29,8 @@
             @dblclick.stop
             @click.stop="ctx.paste()">粘贴</button>
         </span>
-        <span class="suiStage__sub">也可以把图片直接拖进来</span>
-      </div>
-    </template>
+      <span class="suiStage__sub">{{ emptyHint }}</span>
+    </div>
     <div v-else-if="picking" class="suiStage__hint">{{ ctx.waiting.value ? "再点一下终点；按 Esc 取消" : "点两下选范围：先起点、后终点" }}</div>
     <slot />
   </div>
@@ -54,6 +44,17 @@ import type { Ctx } from "./engine";
 const ctx = inject<Ctx>("suiPreview")!;
 const el = ref<HTMLCanvasElement>();
 let observer: ResizeObserver | undefined;
+
+// 没有画面时的两行字：上游接了但还没输出 / 精灵图按网格切不出东西 / 什么都没接
+const waiting = computed(() => ctx.waitingUpstream.value.length > 0);
+const emptyTitle = computed(() =>
+  waiting.value ? `上游「${ctx.waitingUpstream.value.join("」「")}」还没有输出`
+  : ctx.isSheet.value ? `按 ${ctx.s.cols} × ${ctx.s.rows} 切不出有内容的格子`
+  : "一张精灵图按网格切；几张图按顺序当帧播");
+const emptyHint = computed(() =>
+  waiting.value ? "它运行之后这里会自动播放；等它的时候，也可以先看自己的图"
+  : ctx.isSheet.value ? "改一下列数行数，或者换一张图；普通照片不用切，打开「整张一帧」"
+  : "也可以把图片直接拖进来");
 
 // 精灵图 + 打开「切分线」时，可以在整张图上点两下选范围（先起点、后终点）
 const picking = computed(() => ctx.isSheet.value && ctx.s.grid && ctx.count.value > 0);

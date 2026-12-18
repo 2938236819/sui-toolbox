@@ -15,9 +15,9 @@
       @dragover="onDragOver"
       @drop="onDrop">
       <Stage>
-        <!-- 接了图以后：角上三个小按钮 = 再选几张图、粘贴剪贴板里的图片、全屏（什么都没接时，画面中间有大按钮） -->
+        <!-- 接了图以后（包括上游还没输出的时候）：角上三个小按钮 = 再选几张图、粘贴剪贴板里的图片、全屏（什么都没接时，画面中间有大按钮） -->
         <button
-          v-if="count || isSheet"
+          v-if="hasInput"
           class="suiIb suiIb--corner suiIb--line suiIb--pick"
           type="button"
           title="再加几张图（可多选）"
@@ -26,7 +26,7 @@
           <svg viewBox="0 0 12 12"><path d="M6 2.3H2.7a1.1 1.1 0 0 0-1.1 1.1v5.2a1.1 1.1 0 0 0 1.1 1.1h5.2a1.1 1.1 0 0 0 1.1-1.1V5.4M9.4 1.3v4M7.4 3.3h4" /></svg>
         </button>
         <button
-          v-if="count || isSheet"
+          v-if="hasInput"
           class="suiIb suiIb--corner suiIb--line suiIb--paste"
           type="button"
           title="粘贴：把剪贴板里的图片加进来"
@@ -404,6 +404,7 @@ function onDrop(e: DragEvent) {
 }
 
 // 不是按网格切的时候，画面上这一串帧是哪来的
+const hasInput = computed(() => count.value > 0 || isSheet.value || waitingUpstream.value.length > 0); // 已经有图（或接了上游在等）：角上给「再加几张图 / 粘贴」
 const sourceNote = computed(() => {
   const parts: string[] = [];
   if (lists) parts.push(`全部结果 ${imgs.value.length - local.value.length - upsImages} 张`);
