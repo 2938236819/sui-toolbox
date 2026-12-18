@@ -79,13 +79,13 @@
     </span>
     <span class="suiGroup">
       <span class="suiLb">导出</span>
-      <el-select v-model="ctx.s.exportFormat" class="suiMid" size="small" title="导出格式：GIF 和 WebP 会一直循环（WebP 在棋盘底下是透明底）；MP4 连播 3 遍">
-        <el-option value="gif" label="GIF" /><el-option value="webp" label="WebP" /><el-option value="mp4" label="MP4" />
+      <el-select v-model="ctx.s.exportFormat" class="suiMid" size="small" title="导出格式。做游戏素材用前两个（透明底）：精灵图 PNG = 所有帧排在一张透明图里，每帧一格；PNG 序列 = 每帧一张透明 PNG，打包成 zip。只是看效果用后三个：GIF / WebP 动图（画面是棋盘底时也是透明的）；MP4 不支持透明，会带深灰底">
+        <el-option value="sheet" label="精灵图 PNG" /><el-option value="png" label="PNG 序列" /><el-option value="gif" label="GIF" /><el-option value="webp" label="WebP" /><el-option value="mp4" label="MP4" />
       </el-select>
       <el-select v-model="ctx.s.exportScale" class="suiMid" size="small" title="导出尺寸：原大的几倍（像素风放大，不糊）">
         <el-option :value="1" label="原大" /><el-option :value="2" label="2 倍" /><el-option :value="4" label="4 倍" />
       </el-select>
-      <button class="suiChip suiChip--act" type="button" :disabled="ctx.exporting.value" title="把现在播放的这一段导出成演示文件" @click="ctx.exportDemo()">导出演示</button>
+      <button class="suiChip suiChip--act" type="button" :disabled="ctx.exporting.value" title="把现在播放的这一段导出（跟着现在的范围、去底色、底边对齐设置）" @click="ctx.exportDemo()">导出</button>
     </span>
   </div>
   <template v-if="!full">
@@ -141,9 +141,9 @@
       </el-select>
     </div>
     <div v-if="ctx.count.value" class="suiRow">
-      <button class="suiChip suiChip--act" type="button" :disabled="ctx.exporting.value" title="把现在播放的这一段导出成演示文件" @click="ctx.exportDemo()">导出演示</button>
-      <el-select v-model="ctx.s.exportFormat" class="suiGrow" size="small" title="导出格式：GIF 和 WebP 会一直循环（WebP 在棋盘底下是透明底）；MP4 连播 3 遍">
-        <el-option value="gif" label="GIF" /><el-option value="webp" label="WebP" /><el-option value="mp4" label="MP4" />
+      <button class="suiChip suiChip--act" type="button" :disabled="ctx.exporting.value" title="把现在播放的这一段导出（跟着现在的范围、去底色、底边对齐设置）" @click="ctx.exportDemo()">导出</button>
+      <el-select v-model="ctx.s.exportFormat" class="suiGrow" size="small" title="导出格式。做游戏素材用前两个（透明底）：精灵图 PNG = 所有帧排在一张透明图里，每帧一格；PNG 序列 = 每帧一张透明 PNG，打包成 zip。只是看效果用后三个：GIF / WebP 动图（画面是棋盘底时也是透明的）；MP4 不支持透明，会带深灰底">
+        <el-option value="sheet" label="精灵图 PNG" /><el-option value="png" label="PNG 序列" /><el-option value="gif" label="GIF" /><el-option value="webp" label="WebP" /><el-option value="mp4" label="MP4" />
       </el-select>
       <el-select v-model="ctx.s.exportScale" class="suiGrow" size="small" title="导出尺寸：原大的几倍（像素风放大，不糊）">
         <el-option :value="1" label="原大" /><el-option :value="2" label="2 倍" /><el-option :value="4" label="4 倍" />

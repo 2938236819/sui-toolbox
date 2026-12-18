@@ -4,7 +4,7 @@ import type { NodeMediaValue, WorkspaceFiles } from "@toonflow/nodes-scaffold/ru
 
 export type Loop = "loop" | "pingpong" | "once";
 export type Zoom = "fit" | 1 | 2 | 4;
-export type ExportFormat = "gif" | "webp" | "mp4";
+export type ExportFormat = "sheet" | "png" | "gif" | "webp" | "mp4"; // 精灵图 PNG / PNG 序列（zip）/ GIF 动图 / WebP 动图 / MP4 视频
 export type Cell = [number, number]; // 精灵图上的第几行、第几列（从 0 数）
 export type Direction = "lr" | "rl" | "tb" | "bt"; // 播放方向：左→右、右→左、上→下、下→上
 export const DIRECTIONS: [Direction, string][] = [["lr", "左→右"], ["rl", "右→左"], ["tb", "上→下"], ["bt", "下→上"]];
@@ -19,7 +19,7 @@ export type PreviewState = {
 };
 export const DEFAULTS: PreviewState = {
   cols: 8, rows: 3, range: "all", from: [0, 0], to: [0, 0], direction: "lr", whole: false, fps: 8, loop: "loop",
-  bg: "checker", zoom: "fit", key: true, align: false, grid: false, exportFormat: "gif", exportScale: 2,
+  bg: "checker", zoom: "fit", key: true, align: false, grid: false, exportFormat: "sheet", exportScale: 2,
 };
 export const FPS = [3, 6, 8, 10, 12, 15, 20, 24, 30];
 

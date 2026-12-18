@@ -413,7 +413,7 @@ const sourceNote = computed(() => {
   return `来源：${parts.join(" + ")} · ${count.value} 帧`;
 });
 
-// ---- 导出演示：把现在播放的这一段存成 GIF / WebP / MP4，并马上开始下载 ----
+// ---- 导出：把现在播放的这一段按所选格式存进节点的文件夹（精灵图 PNG / PNG 序列 / GIF / WebP / MP4），并马上开始下载 ----
 const exporting = ref(false);
 const exportNote = ref("");
 const lastExport = ref<NodeMediaValue | undefined>();
@@ -441,9 +441,13 @@ async function runExport(outer?: AbortSignal) {
   }
 }
 async function exportDemo() {
+  // 动图 / 视频是拿来看效果的；做游戏素材要用透明的 PNG。导出时提醒一句，免得拿着 GIF 去当素材
+  if (s.exportFormat !== "sheet" && s.exportFormat !== "png") {
+    ElMessage.info(`${s.exportFormat === "mp4" && s.bg === "checker" ? "MP4 不支持透明，导出的是深灰底。" : ""}做游戏素材请把导出格式换成「精灵图 PNG」或「PNG 序列」（透明底）`);
+  }
   try {
     const result = await runExport();
-    if (result) await download(result.path, result.mime, `${node.data.label ?? "精灵预览"}.${s.exportFormat}`);
+    if (result) await download(result.path, result.mime, `${node.data.label ?? "精灵预览"}.${result.path.split(".").pop()}`);
   } catch { /* 失败已经提示过了 */ }
 }
 async function download(path: string, mime: string, name: string) {
@@ -552,8 +556,8 @@ nodeTools.register({
 });
 nodeTools.register({
   name: "export",
-  description: "把现在播放的这一段导出成演示文件（GIF / WebP / MP4），存进这个节点的文件夹并返回路径",
-  parameters: z.object({ format: z.enum(["gif", "webp", "mp4"]).optional() }),
+  description: "把现在播放的这一段导出，存进这个节点的文件夹并返回路径（看路径最后的后缀就知道是哪种）。format：sheet = 精灵图 PNG（所有帧排在一张透明图里，每帧一格，做游戏素材用）、png = PNG 序列（每帧一张透明 PNG，打包成 zip，做游戏素材用）、gif / webp = 动图、mp4 = 视频（不支持透明）。画面背景是棋盘底时导出透明底，白底 / 黑底照原样铺。",
+  parameters: z.object({ format: z.enum(["sheet", "png", "gif", "webp", "mp4"]).optional() }),
   async execute({ format }, { signal }) {
     if (format) s.exportFormat = format;
     return runExport(signal);
