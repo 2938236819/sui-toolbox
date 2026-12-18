@@ -30,6 +30,13 @@
 
   <!-- 全屏：各项设置排成一行；卡片里：紧凑排两行 -->
   <div v-if="full" class="suiSets">
+    <button
+      v-if="ctx.single.value"
+      class="suiChip"
+      :class="{ 'is-on': ctx.s.whole }"
+      type="button"
+      title="只接了一张图时：整张当成一帧原样看，不按网格切（看普通照片用这个）"
+      @click="ctx.s.whole = !ctx.s.whole">整张一帧</button>
     <span v-if="ctx.isSheet.value" class="suiGroup">
       <span class="suiLb">网格</span>
       <el-input-number v-model="ctx.s.cols" class="suiNum" size="small" :min="1" :max="64" :controls="false" title="列数" />
@@ -51,7 +58,7 @@
         <el-option v-for="[v, l] in DIRECTIONS" :key="v" :label="l" :value="v" />
       </el-select>
     </span>
-    <span v-else class="suiGroup">来源：全部结果 · {{ ctx.count.value }} 张</span>
+    <span v-else class="suiGroup">{{ ctx.sourceNote.value }}</span>
     <span class="suiGroup">
       <span class="suiLb">循环</span>
       <el-select v-model="ctx.s.loop" class="suiMid" size="small" title="循环方式">
@@ -89,20 +96,28 @@
         <el-option v-for="[v, l] in DIRECTIONS" :key="v" :label="l" :value="v" />
       </el-select>
     </div>
-    <div v-if="ctx.isSheet.value" class="suiRow">
-      <el-select v-model="ctx.s.range" class="suiGrow" size="small" title="播放哪一段" @change="onRange">
+    <!-- 只接了一张图：按网格切（精灵图）/ 整张当成一帧（普通照片）之间切 -->
+    <div v-if="ctx.single.value" class="suiRow">
+      <button
+        class="suiChip"
+        :class="{ 'is-on': ctx.s.whole }"
+        type="button"
+        title="整张当成一帧原样看，不按网格切（看普通照片用这个）"
+        @click="ctx.s.whole = !ctx.s.whole">整张一帧</button>
+      <el-select v-if="ctx.isSheet.value" v-model="ctx.s.range" class="suiGrow" size="small" title="播放哪一段" @change="onRange">
         <el-option value="all" :label="`全部（${total} 帧）`" />
         <el-option v-for="(n, r) in ctx.rowsInfo.value" :key="r" :value="r" :label="`第 ${r + 1} 行（${n} 帧）`" />
         <el-option v-for="(n, c) in ctx.colsInfo.value" :key="`c${c}`" :value="`c${c}`" :label="`第 ${c + 1} 列（${n} 帧）`" />
         <el-option value="custom" :label="customLabel" />
       </el-select>
+      <span v-else class="suiNote">{{ ctx.sourceNote.value }}</span>
     </div>
-    <div v-else-if="ctx.count.value" class="suiRow suiNote">来源：全部结果 · {{ ctx.count.value }} 张</div>
+    <div v-else-if="ctx.count.value" class="suiRow suiNote">{{ ctx.sourceNote.value }}</div>
   </template>
 
   <!-- 自选一段：起点、终点各填第几行第几列；也可以在「切分线」画面上点两下 -->
   <div
-    v-if="ctx.s.range === 'custom'"
+    v-if="ctx.isSheet.value && ctx.s.range === 'custom'"
     class="suiPick"
     title="起点终点在同一行：沿这一行；在同一列：沿这一列；否则按从左到右、从上到下，取两个格子中间的这些。选中的范围按「方向」排着播。也可以打开「切分线」，在画面上点两下：先起点、后终点">
     <span class="suiLb">起点</span>

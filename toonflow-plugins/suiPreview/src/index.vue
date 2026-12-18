@@ -5,7 +5,15 @@
     :download-url="downloadUrl"
     :download-name="downloadName"
     @fullscreen="fs = true">
-    <div ref="rootEl" class="sui nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
+    <div
+      ref="rootEl"
+      class="sui nodrag nopan nowheel"
+      @pointerdown.stop
+      @mousedown.stop
+      @dblclick.stop
+      @keydown.stop
+      @dragover="onDragOver"
+      @drop="onDrop">
       <Stage>
         <button class="suiIb suiIb--fs" type="button" title="全屏预览" aria-label="全屏预览" @click.stop="fs = true">
           <svg viewBox="0 0 12 12"><path d="M1.5 1.5h3.6V3H3v2.1H1.5zM6.9 1.5h3.6v3.6H9V3H6.9zM1.5 6.9H3V9h2.1v1.5H1.5zM9 6.9h1.5v3.6H6.9V9H9z" /></svg>
@@ -27,6 +35,8 @@
       @dblclick.stop
       @keydown.stop
       @keydown.esc="fs = false"
+      @dragover="onDragOver"
+      @drop="onDrop"
       @click.self="fs = false">
       <div class="suiFs__box">
         <div class="suiFs__top">
@@ -51,12 +61,15 @@ import { Clock, DEFAULTS, buildFrames, drawStage, gridPlace, loadCanvas, view } 
 import type { Built, Cell, Ctx, PreviewState, Source } from "./engine";
 import { exportDemo as exportFile } from "./export";
 import { ElMessage } from "element-plus";
+import { IconMovie } from "@tabler/icons-vue";
 import Stage from "./Stage.vue";
 import Controls from "./Controls.vue";
+import { canvas, lendHandles } from "./canvas";
 
 /**
  * toonflow 节点：精灵预览（样稿里选的「样式 A」：卡片里直接播，角上能全屏）。
- * 接一张精灵图就按列数行数切开直接播（不用先处理），接「全部结果」就播整串帧；
+ * 接一张精灵图就按列数行数切开直接播（不用先处理），接「全部结果」就播整串帧；一张普通照片可以切成「整张一帧」原样看；
+ * 本机的图可以选进来、⌘V 粘贴进来、拖进来，几张都行（几张就按顺序当几帧）。
  * 「去底色」「底边对齐」只是试看，不生成文件。节点是透明的：右边两个出口把接进来的原样递给下游，可以串在线上。
  */
 const STORE = "sui-preview"; // 记住上次用的设置，下一个新节点直接沿用
@@ -64,6 +77,7 @@ const EMPTY: Built = { frames: [], unit: 96, sheet: null, rowsInfo: [], colsInfo
 
 defineOptions({
   inheritAttrs: false,
+  icon: IconMovie, // 「添加节点」菜单里的图标
   handles: [
     { id: "in", type: "target", dataType: ["IMAGE", "FILE"], label: "图片 / 全部结果" },
     { id: "out", type: "source", dataType: "IMAGE", label: "原样图片" },
@@ -73,6 +87,8 @@ defineOptions({
 
 const { id, node, nodeProps, outputs, nodeTools, nodeEvent, files, ffmpeg, previewReady } = useNode({ label: "精灵预览" });
 const { getTargetValues } = useNodeInputs();
+const flow = canvas();
+lendHandles(flow); // toonflow 的拖线菜单认不出任何插件（它自己的毛病），这里替它补上
 if (!node.style?.width) node.style = { ...node.style, width: "300px" };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^\w*Error: /, "");
 const mimeOf = (name: string) => (/\.jpe?g$/i.test(name) ? "image/jpeg" : /\.webp$/i.test(name) ? "image/webp" : "image/png");
@@ -87,14 +103,21 @@ const s = reactive<PreviewState>({ ...DEFAULTS, ...memory(), ...(saved?.s ?? {})
 const local = ref<NodeMediaValue[]>(saved?.local ?? []);
 watch([s, local], () => {
   (node.data as { preview?: Saved }).preview = { s: JSON.parse(JSON.stringify(s)), local: local.value.map(m => ({ ...m })) };
-  const { range: _range, from: _from, to: _to, ...keep } = s; // 播放范围是针对那一张精灵图的，不记
+  const { range: _range, from: _from, to: _to, whole: _whole, ...keep } = s; // 播放范围是针对那一张精灵图的、「整张一帧」是针对某一张图的，都不记
   localStorage.setItem(STORE, JSON.stringify(keep));
 }, { deep: true, immediate: true });
 
-// ---- 输入：上游接进来的（按连线顺序）+ 本机选的 ----
+// ---- 输入：上游接进来的（按连线顺序）+ 本机的 ----
+type Upstream = { dataType: string; value?: unknown; source?: string };
 const ups = computed(() => {
-  try { return getTargetValues(id, "in"); } catch { return []; }
+  try { return getTargetValues(id, "in") as Upstream[]; } catch { return []; }
 });
+const imgs = shallowRef<HTMLCanvasElement[]>([]); // 读进来的全部图片：上游的在前，本机的在后
+let lists = 0; // 上游里有几份清单（素材工具箱的「全部结果」）
+let upsImages = 0; // 上游直接接进来的图有几张
+const single = computed(() => imgs.value.length === 1 && !lists); // 正好一张图：才能在「按网格切」和「整张一帧」之间切
+const waitingUpstream = computed(() =>
+  [...new Set(ups.value.filter(u => !u.value).map(u => String(flow?.findNode(String(u.source))?.data?.label ?? "上游")))]);
 const source = shallowRef<Source | null>(null);
 const built = shallowRef<Built>(EMPTY);
 const loading = ref(false);
@@ -131,7 +154,14 @@ function apply() {
   version.value++;
   redraw();
 }
+function makeSource(): Source | null {
+  const list = imgs.value;
+  if (!list.length) return null;
+  // 正好一张图（且上游不是清单）= 精灵图，按网格切（除非开了「整张一帧」）；其余情况 = 一串现成的帧，一张是一帧
+  return list.length === 1 && !lists && !s.whole ? { kind: "sheet", img: list[0] } : { kind: "frames", imgs: list };
+}
 function rebuild() {
+  source.value = makeSource();
   if (source.value?.kind === "sheet") { // 列数行数改小以后，起点终点还得落在图里（值没变就不重新赋值，免得来回触发）
     const rows = Math.max(1, Math.round(s.rows) || 1), cols = Math.max(1, Math.round(s.cols) || 1);
     const clamp = (cell: Cell): Cell => [Math.min(rows - 1, Math.max(0, Math.round(cell[0]) || 0)), Math.min(cols - 1, Math.max(0, Math.round(cell[1]) || 0))];
@@ -151,7 +181,7 @@ async function load() {
   error.value = "";
   try {
     const items: NodeMediaValue[] = [];
-    let lists = 0;
+    let listCount = 0, imageCount = 0;
     for (const u of ups.value) {
       const v = u.value as NodeMediaValue | undefined;
       if (!v) continue;
@@ -159,20 +189,27 @@ async function load() {
         const manifest = await ws.readJson<{ kind?: string; items?: NodeMediaValue[] }>(v.url);
         if (manifest.kind !== "sui/frames") throw new Error("接进来的不是素材工具箱的结果清单");
         items.push(...manifest.items.map(m => ({ url: m.url, mimeType: m.mimeType })));
-        lists++;
-      } else items.push({ url: v.url, mimeType: v.mimeType });
+        listCount++;
+      } else {
+        items.push({ url: v.url, mimeType: v.mimeType });
+        imageCount++;
+      }
     }
-    const imgs: HTMLCanvasElement[] = [];
-    for (const m of [...items, ...local.value]) imgs.push(await loadCanvas(ws, m));
+    const list: HTMLCanvasElement[] = [];
+    for (const m of [...items, ...local.value]) list.push(await loadCanvas(ws, m));
     if (token !== loadToken) return; // 期间输入又变了：这一批作废
+    imgs.value = list;
+    lists = listCount;
+    upsImages = imageCount;
     firstMedia.value = items[0] ?? local.value[0];
     clock.i = 0;
-    // 只接了一张图（且不是清单）= 精灵图，按网格切；其余情况 = 一串现成的帧
-    source.value = imgs.length === 1 && !lists ? { kind: "sheet", img: imgs[0] }
-      : imgs.length ? { kind: "frames", imgs } : null;
-    built.value = source.value ? buildFrames(source.value, s) : EMPTY;
+    if (!single.value) s.whole = false; // 「整张一帧」只对「正好一张图」有意义：图变多了就关掉，免得以后又只剩一张时莫名其妙不切
+    rebuild();
   } catch (e) {
     if (token !== loadToken) return;
+    imgs.value = [];
+    lists = 0;
+    upsImages = 0;
     source.value = null;
     built.value = EMPTY;
     error.value = message(e);
@@ -181,7 +218,7 @@ async function load() {
   }
 }
 watch(ups, load, { deep: true });
-watch(() => [s.cols, s.rows, s.range, s.direction, s.from[0], s.from[1], s.to[0], s.to[1], s.key, s.align], rebuild);
+watch(() => [s.cols, s.rows, s.range, s.direction, s.whole, s.from[0], s.from[1], s.to[0], s.to[1], s.key, s.align], rebuild);
 watch(() => [s.grid, s.bg, s.zoom], redraw);
 watch(() => [s.fps, s.loop], () => { clock.fps = s.fps; clock.loop = s.loop; }, { immediate: true });
 
@@ -279,20 +316,59 @@ const next = () => { setPlaying(false); if (count.value) clock.i = (clock.i + 1)
 const toggle = () => setPlaying(!playing.value);
 const jump = (n: number) => { setPlaying(false); clock.i = n; idx.value = n; redraw(); };
 
-// ---- 本机选图（没有上游时也能单独用）----
+// ---- 本机的图：选图、⌘V 粘贴、把文件拖进节点，都是「加进来」（想换一批，先点「本机 N 张 ×」）；几张就按顺序当几帧 ----
 const fileInput = ref<HTMLInputElement>();
 const pick = () => fileInput.value?.click();
-async function onPicked(e: Event) {
-  const input = e.target as HTMLInputElement;
-  const list = Array.from(input.files ?? []).filter(f => f.type.startsWith("image/"));
-  input.value = "";
-  const picked: NodeMediaValue[] = [];
-  for (const f of list) picked.push({ url: await files.uploadFile(f), mimeType: f.type || "image/png" });
-  if (!picked.length) return;
-  local.value = picked; // 新选的一组替换旧的
+async function addLocal(list: File[]) {
+  const added: NodeMediaValue[] = [];
+  for (const f of list) if (f.type.startsWith("image/")) added.push({ url: await files.uploadFile(f), mimeType: f.type || "image/png" });
+  if (!added.length) return;
+  local.value = [...local.value, ...added];
   await load();
 }
+async function onPicked(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const list = Array.from(input.files ?? []);
+  input.value = "";
+  await addLocal(list);
+}
 const clearLocal = () => { local.value = []; void load(); };
+
+// 拖文件进节点：只接图片文件（画布里拖节点、拖素材不算），别的不拦，照常交给画布
+const imageFiles = (list: FileList | undefined) => Array.from(list ?? []).filter(f => f.type.startsWith("image/"));
+function onDragOver(e: DragEvent) {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault(); // 不拦下 dragover，浏览器不让 drop
+  e.stopPropagation();
+}
+function onDrop(e: DragEvent) {
+  const list = imageFiles(e.dataTransfer?.files);
+  if (!list.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  void addLocal(list);
+}
+// ⌘V 粘贴：只在这个节点被选中（或正在全屏看它）时才接剪贴板里的图片，别的粘贴照常交给画布。
+// 画布自己也在 document 上监听粘贴（会把图片贴成图片节点），所以在捕获阶段先接住、不再往下传
+function onPaste(e: ClipboardEvent) {
+  if (!node.selected && !fs.value) return;
+  const list = imageFiles(e.clipboardData?.files);
+  if (!list.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  void addLocal(list);
+}
+onMounted(() => document.addEventListener("paste", onPaste, true));
+onBeforeUnmount(() => document.removeEventListener("paste", onPaste, true));
+
+// 不是按网格切的时候，画面上这一串帧是哪来的
+const sourceNote = computed(() => {
+  const parts: string[] = [];
+  if (lists) parts.push(`全部结果 ${imgs.value.length - local.value.length - upsImages} 张`);
+  if (upsImages) parts.push(`上游 ${upsImages} 张`);
+  if (local.value.length) parts.push(`本机 ${local.value.length} 张`);
+  return `来源：${parts.join(" + ")} · ${count.value} 帧`;
+});
 
 // ---- 导出演示：把现在播放的这一段存成 GIF / WebP / MP4，并马上开始下载 ----
 const exporting = ref(false);
@@ -389,6 +465,7 @@ provide<Ctx>("suiPreview", Object.defineProperties({
   frame: i => (built.value.frames[i] ? view(built.value.frames[i], s, built.value) : null),
   localCount: computed(() => local.value.length),
   clearLocal,
+  single, waitingUpstream, sourceNote,
   waiting, gridRows, gridCols, cellAt, moveHover, pickCell, startCustom,
   exporting, exportNote, exportDemo,
 }, cellProps) as Ctx);
@@ -396,10 +473,11 @@ provide<Ctx>("suiPreview", Object.defineProperties({
 // ---- 给 AI 用的函数（画布工具里的 node:xxx）----
 nodeTools.register({
   name: "status",
-  description: "返回预览节点的来源（是不是精灵图）、帧数、每行 / 每列几帧、每一帧在精灵图的第几行第几列（按播放顺序）和当前设置",
+  description: "返回预览节点的来源（是不是精灵图、帧从哪来）、帧数、每行 / 每列几帧、每一帧在精灵图的第几行第几列（按播放顺序）和当前设置",
   parameters: z.object({}),
   execute: () => ({
-    sheet: isSheet.value, frames: count.value, rowsInfo: rowsInfo.value, colsInfo: colsInfo.value, loading: loading.value, error: error.value,
+    sheet: isSheet.value, whole: s.whole, source: sourceNote.value.replace(/^来源：/, ""), waitingUpstream: waitingUpstream.value,
+    frames: count.value, rowsInfo: rowsInfo.value, colsInfo: colsInfo.value, loading: loading.value, error: error.value,
     cells: built.value.frames.map(f => `${f.r},${f.c}`), // 现在播放的每一帧在精灵图的第几行、第几列（从 0 数），按播放顺序
     settings: JSON.parse(JSON.stringify(s)), local: local.value.map(m => m.url),
     from: s.from, to: s.to, exporting: exporting.value,
@@ -407,7 +485,7 @@ nodeTools.register({
 });
 nodeTools.register({
   name: "set",
-  description: "改预览设置，或指定工作区里的图片作为要预览的图。settings 可填 cols 列数、rows 行数、range（'all'、行号、'c列号' 如 'c1' 表示第 2 列，或 'custom' 自选一段，配合 from / to：[行, 列]，从 0 数）、direction（lr 左→右 / rl 右→左 / tb 上→下 / bt 下→上）、fps、loop（loop/pingpong/once）、bg（checker/white/black）、zoom（'fit'/1/2/4）、key 去底色、align 底边对齐、grid 切分线；files 是工作区相对路径，会替换本机选的图。",
+  description: "改预览设置，或指定工作区里的图片作为要预览的图（几张就按顺序当几帧）。settings 可填 cols 列数、rows 行数、range（'all'、行号、'c列号' 如 'c1' 表示第 2 列，或 'custom' 自选一段，配合 from / to：[行, 列]，从 0 数）、direction（lr 左→右 / rl 右→左 / tb 上→下 / bt 下→上）、whole（true = 只有一张图时整张当成一帧、不按网格切）、fps、loop（loop/pingpong/once）、bg（checker/white/black）、zoom（'fit'/1/2/4）、key 去底色、align 底边对齐、grid 切分线；files 是工作区相对路径，会替换本机选的图。",
   parameters: z.object({
     settings: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.number())])).optional(),
     files: z.array(z.string().min(1)).optional(),

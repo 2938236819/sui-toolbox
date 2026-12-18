@@ -12,24 +12,33 @@
       <button class="fpk__btn" type="button" @click="set([...kept].reverse())">倒序</button>
       <button class="fpk__btn" type="button" title="全部留下，按上一步原来的顺序" @click="set(null)">原顺序</button>
     </div>
-    <div v-if="items.length" class="fpk__grid nowheel">
+    <div
+      v-if="items.length"
+      ref="gridEl"
+      class="fpk__grid nowheel"
+      @pointermove="track"
+      @pointerleave="hover = null"
+      @scroll="hover = null"
+      @focusin="hover = Number(($event.target as HTMLElement).closest('.fpk__tile')?.dataset.i)"
+      @focusout="hover = null">
       <div
         v-for="(m, i) in items"
         :key="`${i}:${m.url}`"
         class="fpk__tile"
+        :data-i="i"
         :class="{ 'is-on': pos(i) >= 0 }"
         role="checkbox"
         :aria-checked="pos(i) >= 0"
         :aria-label="`第 ${i + 1} 张：${m.name}${pos(i) >= 0 ? `，排在第 ${pos(i) + 1}` : '，没留'}`"
-        :title="`第 ${i + 1} 张：${m.name}`"
         tabindex="0"
         @click="toggle(i)"
         @keydown.enter.prevent="toggle(i)"
         @keydown.space.prevent="toggle(i)">
         <PickImg :media="m" />
         <span class="fpk__no">{{ i + 1 }}</span>
+        <span v-if="pos(i) >= 0" class="fpk__ord">{{ pos(i) + 1 }}</span>
+        <span v-else class="fpk__off" aria-hidden="true" />
         <template v-if="pos(i) >= 0">
-          <span class="fpk__ord">{{ pos(i) + 1 }}</span>
           <span class="fpk__mv">
             <button class="fpk__mvBtn" type="button" :disabled="pos(i) === 0" title="往前挪一位" aria-label="往前挪一位" @click.stop="move(i, -1)">‹</button>
             <button
@@ -44,13 +53,21 @@
       </div>
     </div>
     <p v-else class="fpk__empty">上一步还没有文件：接好上游并运行后，这里才能挑</p>
-    <p v-if="items.length" class="fpk__hint">点一下切换留不留；留着的有顺序号，箭头挪动。新留的排在最后</p>
+    <p v-if="items.length" class="fpk__hint">点一下切换留不留（没留的变灰）；留着的用 ‹ › 挪顺序，新留的排最后；鼠标停上去放大看</p>
+
+    <!-- 鼠标停在哪一格，旁边就放大看哪一格：格子小，不放大看不清内容 -->
+    <Teleport to="body">
+      <div v-if="zoomSrc" class="fpkZoom" :style="{ left: `${zoomAt.x}px`, top: `${zoomAt.y}px` }" aria-hidden="true">
+        <img :src="zoomSrc" alt="" draggable="false" />
+        <span>{{ zoomText }}</span>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import type { NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
+import { computed, ref } from "vue";
+import { useNodeFiles, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { normalizeOrder, validOrder } from "./pick";
 import type { Order } from "./pick";
 import PickImg from "./PickImg.vue";
@@ -62,6 +79,34 @@ const emit = defineEmits<{ "update:modelValue": [value: number[] | null] }>();
 const kept = computed(() => validOrder(props.modelValue, props.items.length)); // 留下的序号，按排好的顺序
 const all = computed(() => Array.from({ length: props.items.length }, (_, i) => i));
 const pos = (i: number) => kept.value.indexOf(i); // 第 i 个文件排在第几位；没留 = -1
+
+// ---- 悬停放大 ----
+const hover = ref<number | null>(null);
+const gridEl = ref<HTMLDivElement>();
+const zoomAt = ref({ x: 0, y: 0 });
+const ZOOM = 236; // 放大框的边长（和 .fpkZoom 的宽高一致）
+function track(e: PointerEvent) {
+  const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest(".fpk__tile");
+  if (!tile || !gridEl.value) {
+    hover.value = null; // 鼠标挪到格子之间的缝里、或者格子被别的东西盖住了
+    return;
+  }
+  hover.value = Number(tile.dataset.i);
+  // 放大框停在格子区的旁边、高度跟着鼠标走：不挡着正在比的这些格子；右边放不下就放到左边
+  const g = gridEl.value.getBoundingClientRect();
+  zoomAt.value = {
+    x: g.right + 12 + ZOOM > window.innerWidth ? Math.max(4, g.left - 12 - ZOOM) : g.right + 12,
+    y: Math.max(4, Math.min(e.clientY - ZOOM / 2, window.innerHeight - ZOOM - 30)),
+  };
+}
+const hovered = computed(() => (hover.value === null ? undefined : props.items[hover.value]));
+const zoomSrc = useNodeFiles().useFileUrl(() => hovered.value, () => {});
+const zoomText = computed(() => {
+  const i = hover.value;
+  if (i === null) return "";
+  const p = pos(i);
+  return `第 ${i + 1} 张${props.items[i].name ? ` · ${props.items[i].name}` : ""}${p >= 0 ? ` · 留下，排第 ${p + 1}` : " · 没留"}`;
+});
 
 function set(order: Order) {
   const next = order ? validOrder(order, props.items.length) : null;
@@ -127,9 +172,9 @@ function move(i: number, step: number) {
 }
 .fpk__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
-  gap: 4px;
-  max-height: 168px;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 5px;
+  max-height: 232px;
   overflow: auto;
 }
 .fpk__tile {
@@ -139,16 +184,60 @@ function move(i: number, step: number) {
   border: 2px solid var(--el-border-color);
   border-radius: 6px;
   cursor: pointer;
-  opacity: 0.4;
   background:
     linear-gradient(45deg, var(--el-fill-color) 25%, transparent 25%, transparent 75%, var(--el-fill-color) 75%),
     linear-gradient(45deg, var(--el-fill-color) 25%, transparent 25%, transparent 75%, var(--el-fill-color) 75%);
   background-position: 0 0, 5px 5px;
   background-size: 10px 10px;
 }
+/* 没留的：图片照样看得清，只是变灰、蒙一层（不整格变淡——那样内容就看不出是什么了） */
+.fpk__tile:not(.is-on) :deep(img) {
+  filter: grayscale(1);
+}
+.fpk__off {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--el-mask-color) 42%, transparent);
+  pointer-events: none;
+}
 .fpk__tile.is-on {
-  opacity: 1;
   border-color: var(--el-color-primary);
+}
+.fpk__tile:hover {
+  border-color: var(--el-color-primary-light-3);
+}
+.fpkZoom {
+  position: fixed;
+  z-index: 1800; /* 压住画布，留在下拉菜单（2000 起）下面 */
+  width: 236px;
+  padding: 6px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  background: var(--el-bg-color-overlay);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: none; /* 不挡鼠标：放大框跟着鼠标走，挡住的话会一直悬停在它上面 */
+}
+.fpkZoom img {
+  display: block;
+  width: 222px;
+  height: 222px;
+  object-fit: contain;
+  border-radius: 6px;
+  background:
+    linear-gradient(45deg, var(--el-fill-color) 25%, transparent 25%, transparent 75%, var(--el-fill-color) 75%),
+    linear-gradient(45deg, var(--el-fill-color) 25%, transparent 25%, transparent 75%, var(--el-fill-color) 75%);
+  background-position: 0 0, 5px 5px;
+  background-size: 10px 10px;
+}
+.fpkZoom span {
+  display: block;
+  padding-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fpk__tile:focus-visible {
   outline: 2px solid var(--el-color-primary);

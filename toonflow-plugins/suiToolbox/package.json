@@ -1,6 +1,6 @@
 {
   "name": "sui-toolbox-node",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "description": "素材工具箱的 toonflow 节点：在画布上直接调用本机素材工具箱（127.0.0.1:8898）"

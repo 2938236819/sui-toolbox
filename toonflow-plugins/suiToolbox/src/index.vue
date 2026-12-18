@@ -90,11 +90,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElButton, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect, ElSwitch } from "element-plus";
-import { IconPlus } from "@tabler/icons-vue";
+import { IconPlus, IconTool } from "@tabler/icons-vue";
 import { nodeSkeleton, useNode, useNodeInputs, z } from "@toonflow/nodes-scaffold/runtime";
 import type { NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import Thumb from "./Thumb.vue";
 import FilePick from "./FilePick.vue";
+import { canvas, lendHandles } from "./canvas";
 import { validOrder } from "./pick";
 
 /**
@@ -121,15 +122,20 @@ const ANY_IN: NodeHandle["dataType"] = ["IMAGE", "FILE"];
 
 defineOptions({
   inheritAttrs: false,
+  icon: IconTool, // 「添加节点」菜单里的图标
   handles: [
+    // 默认入口：拖着线松手时，菜单靠它才知道「素材工具箱」能接；选好工具后会挪到第一个上传格（见 applyHandles）
+    { id: "in", type: "target", dataType: ["IMAGE", "FILE"], label: "输入" },
     { id: "out", type: "source", dataType: "IMAGE", label: "第一张" },
     { id: "frames", type: "source", dataType: "FILE", label: "全部结果" },
   ] satisfies NodeHandle[],
 });
 
 const { id, node, nodeProps, handles, outputs, nodeTools, nodeEvent, files } = useNode({ label: DEFAULT_LABEL });
-const SOURCES: NodeHandle[] = handles.value.map(h => ({ ...h })); // 上面声明的两个出口，换工具时原样保留
+const SOURCES: NodeHandle[] = handles.value.filter(h => h.type === "source").map(h => ({ ...h })); // 上面声明的两个出口，换工具时原样保留
 const { getTargetValues } = useNodeInputs();
+const flow = canvas();
+lendHandles(flow); // toonflow 的拖线菜单认不出任何插件（它自己的毛病），这里替它补上
 if (!node.style?.width) node.style = { ...node.style, width: "264px" }; // 表单比默认卡片宽一点
 
 // 上游的值；上游输出不合法时不让整个节点崩掉
@@ -230,10 +236,18 @@ function setTool(next: string) {
 watch(toolId, () => { if (applied !== toolId.value) setTool(toolId.value); });
 
 function applyHandles() {
-  handles.value = [
-    ...(tool.value?.slots ?? []).map(s => ({ id: s.id, type: "target" as const, dataType: ANY_IN, label: s.label })),
-    ...SOURCES,
-  ];
+  const slots = tool.value?.slots ?? [];
+  handles.value = [...slots.map(s => ({ id: s.id, type: "target" as const, dataType: ANY_IN, label: s.label })), ...SOURCES];
+  // 从「拖线松手 → 添加节点」建出来的节点，线一开始接在默认入口 in 上；选好工具后挪到第一个上传格
+  const first = slots[0];
+  if (!first || !flow) return;
+  const mine = flow.getEdges.value.filter(e => e.target === id);
+  let taken = mine.some(e => e.targetHandle === first.id); // 第一个上传格是单张格子时只能接一条：已经被占了就不挪
+  for (const e of mine) {
+    if (e.targetHandle !== "in") continue;
+    if (first.multi || !taken) e.targetHandle = first.id;
+    taken = true;
+  }
 }
 
 function clearResults() {

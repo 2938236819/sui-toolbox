@@ -8,16 +8,29 @@
     <div v-if="ctx.loading.value" class="suiStage__msg">读取中…</div>
     <div v-else-if="ctx.exporting.value" class="suiStage__msg">{{ ctx.exportNote.value }}</div>
     <div v-else-if="ctx.error.value" class="suiStage__msg is-error" :title="ctx.error.value">{{ ctx.error.value }}</div>
-    <div v-else-if="!ctx.count.value" class="suiStage__empty">
-      <span>接一张精灵图或「全部结果」</span>
-      <button
-        class="suiStage__pick nodrag nopan"
-        type="button"
-        @pointerdown.stop
-        @mousedown.stop
-        @dblclick.stop
-        @click.stop="ctx.pick()">选一张图</button>
-    </div>
+    <!-- 没有画面时分三种：上游接了但还没输出 / 精灵图按网格切不出东西 / 什么都没接 -->
+    <template v-else-if="!ctx.count.value">
+      <div v-if="ctx.waitingUpstream.value.length" class="suiStage__empty">
+        <span>上游「{{ ctx.waitingUpstream.value.join("」「") }}」还没有输出</span>
+        <span class="suiStage__sub">它运行之后，这里会自动播放</span>
+      </div>
+      <div v-else-if="ctx.isSheet.value" class="suiStage__empty">
+        <span>按 {{ ctx.s.cols }} × {{ ctx.s.rows }} 切不出有内容的格子</span>
+        <span class="suiStage__sub">改一下列数行数；普通照片不用切，打开「整张一帧」</span>
+      </div>
+      <div v-else class="suiStage__empty">
+        <span>一张精灵图按网格切；几张图按顺序当帧播</span>
+        <button
+          class="suiStage__pick nodrag nopan"
+          type="button"
+          title="可以一次选多张；也可以把图片拖进来，或选中这个节点后 ⌘V 粘贴"
+          @pointerdown.stop
+          @mousedown.stop
+          @dblclick.stop
+          @click.stop="ctx.pick()">选图片（可多选）</button>
+        <span class="suiStage__sub">也可以把图片拖进来，或选中这个节点后按 ⌘V 粘贴</span>
+      </div>
+    </template>
     <div v-else-if="picking" class="suiStage__hint">{{ ctx.waiting.value ? "再点一下终点；按 Esc 取消" : "点两下选范围：先起点、后终点" }}</div>
     <slot />
   </div>
@@ -104,6 +117,11 @@ onBeforeUnmount(() => {
 }
 .suiStage__empty {
   pointer-events: auto;
+}
+.suiStage__sub {
+  color: var(--el-text-color-placeholder);
+  font-size: 11px;
+  line-height: 15px;
 }
 .suiStage__hint {
   position: absolute;

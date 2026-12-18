@@ -12,12 +12,13 @@ export type Range = number | "all" | "custom" | `c${number}`; // 播放范围：
 export type PreviewState = {
   cols: number; rows: number;
   range: Range; from: Cell; to: Cell; direction: Direction; // 播放范围（自选一段 = 起点格 → 终点格）和播放方向
+  whole: boolean; // 只接了一张图时：整张当成一帧看（普通照片），不按网格切
   fps: number; loop: Loop;
   bg: "checker" | "white" | "black"; zoom: Zoom; key: boolean; align: boolean; grid: boolean;
   exportFormat: ExportFormat; exportScale: 1 | 2 | 4;
 };
 export const DEFAULTS: PreviewState = {
-  cols: 8, rows: 3, range: "all", from: [0, 0], to: [0, 0], direction: "lr", fps: 8, loop: "loop",
+  cols: 8, rows: 3, range: "all", from: [0, 0], to: [0, 0], direction: "lr", whole: false, fps: 8, loop: "loop",
   bg: "checker", zoom: "fit", key: true, align: false, grid: false, exportFormat: "gif", exportScale: 2,
 };
 export const FPS = [3, 6, 8, 10, 12, 15, 20, 24, 30];
@@ -54,6 +55,9 @@ export interface Ctx {
   frame: (i: number) => HTMLCanvasElement | null;
   localCount: Readonly<Ref<number>>;
   clearLocal: () => void;
+  single: Readonly<Ref<boolean>>; // 来源正好是一张图（才有「整张一帧」可切）
+  waitingUpstream: Readonly<Ref<string[]>>; // 接了上游、但还没输出的上游节点名
+  sourceNote: Readonly<Ref<string>>; // 不是按网格切的时候，画面上这一串帧是哪来的，如「本机 3 张 · 3 帧」
   // 选范围
   waiting: Ref<boolean>; // 已经点了起点、正等终点
   gridRows: Readonly<Ref<number>>;

@@ -6,3 +6,6 @@ __pycache__/
 # 下面是不进仓库的：把本仓库当 toonflow 项目打开时生成的测试画布和节点素材
 /assets/
 /插件测试*.json
+
+# toonflow 打开本仓库时生成的「谁在线」状态，是运行时的东西
+/.toonflowPresence/
