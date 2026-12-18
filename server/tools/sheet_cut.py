@@ -23,6 +23,14 @@ def cut_frame(img: Image.Image, col: int, row: int, cols: int, rows: int, inset:
     return img.crop((x0, y0, x1, y1))
 
 
+def cut_sheet(img: Image.Image, cols: int, rows: int, inset: int) -> list[Image.Image]:
+    """整张精灵图切成单帧（行优先顺序）。只切不抠：每帧和格子一样大，像素原样。"""
+    w, h = img.size
+    # 格子太小时内缩不能把格子吃光
+    inset = max(0, min(inset, (w // cols - 1) // 2, (h // rows - 1) // 2))
+    return [cut_frame(img, col, row, cols, rows, inset) for row in range(rows) for col in range(cols)]
+
+
 def key_colour(rgb: np.ndarray, corner: int = 24) -> np.ndarray:
     """读四角中位色当背景 key 色（生图底色可能漂移，不写死）。"""
     patches = [rgb[:corner, :corner], rgb[:corner, -corner:], rgb[-corner:, :corner], rgb[-corner:, -corner:]]
@@ -35,6 +43,7 @@ def matte_background(
     loose: float = 130.0,
     flood: float = 110.0,
     key: np.ndarray | None = None,
+    trim: bool = True,
 ) -> Image.Image:
     """泛洪+渐变边缘抠图（v4）：
     1. 与边缘连通的近底色区域 = 背景 → 全透明（泛洪保证角色内部浅色不受影响）
@@ -42,6 +51,7 @@ def matte_background(
     3. 小片残留底色岛（泛洪漏掉的贴边杂色）→ 清扫为透明
     key 传入时全帧用同一底色基准（视频序列防闪烁的关键：整段视频一把尺子）；
     不传则读本帧四角。抠图前做轻度中值降噪，压视频压缩噪点带来的边缘抖动。
+    trim=False 时只抠不裁：画布大小和内容位置都不变（「抠背景」工具用；要裁紧另走「裁透明边」）。
     """
     rgba = frame.convert('RGBA').filter(ImageFilter.MedianFilter(3))
     a = np.array(rgba).astype(np.float32)
@@ -78,6 +88,8 @@ def matte_background(
 
     out = np.dstack([rgb_out.astype(np.uint8), alpha_out.astype(np.uint8)])
     res = Image.fromarray(out, 'RGBA')
+    if not trim:
+        return res
     bbox = res.getbbox()
     return res.crop(bbox) if bbox else res
 

@@ -1,7 +1,7 @@
 // 入口装配：选工具 → 填上传格 → 调参 → 开始处理 → 看结果（网络走 api.js，渲染走 ui.js）
 import { listTools, runTool } from "./api.js";
-import { KB, $, collectParams, hoveredSlot, mountDrop, mountPaste, mountPicker, mountSlots, renderPicker, renderParams, renderResult, renderRunHint,
-         renderSlots, renderTool, revoke, setBusy, showError } from "./ui.js";
+import { KB, $, collectParams, filePickProblem, hoveredSlot, mountDrop, mountFilePickers, mountPaste, mountPicker, mountPipette, mountSlots, renderPicker, renderParams,
+         renderResult, renderRunHint, renderSlots, renderTool, revoke, setBusy, showError } from "./ui.js";
 
 let tools = [];    // /api/tools 拿到的工具清单
 let cur = null;    // 当前工具定义
@@ -26,15 +26,18 @@ function show(id) {
   refresh();
 }
 
-// 没备齐的格子：单格要 1 张，多图格至少 min 张（没写 min 就是 1 张）
-const missing = () => cur.slots.filter((s) => !s.optional && (picked[s.id] || []).length < (s.min ?? 1))
-  .map((s) => (s.multi && (s.min ?? 1) > 1 ? `${s.label}（至少 ${s.min} 张）` : s.label));
+// 还差什么：没备齐的格子（单格要 1 张，多图格至少 min 张，没写 min 就是 1 张）+ 文件挑选一张都没留
+const missing = () => [
+  ...cur.slots.filter((s) => !s.optional && (picked[s.id] || []).length < (s.min ?? 1))
+    .map((s) => (s.multi && (s.min ?? 1) > 1 ? `${s.label}（至少 ${s.min} 张）` : s.label)),
+  ...(filePickProblem(cur) ? [filePickProblem(cur)] : []),
+];
 
 // 上传格有变化：重画格子，更新「还差什么」和按钮
 function refresh(ignored = 0) {
-  const miss = missing();
-  renderSlots(cur, picked, fresh);
+  renderSlots(cur, picked, fresh); // 先重画格子：文件挑选的「留了几张」存在格子重画时更新的隐藏输入框里，missing() 要读它
   fresh.clear();
+  const miss = missing();
   $("#card-input").classList.toggle("card--ready", !miss.length);
   $("#go").disabled = !!miss.length || running > 0;
   renderRunHint({ missing: miss, ignored });
@@ -103,7 +106,9 @@ $("#go").onclick = async () => {
     const r = await runTool(tool, picked, params);
     if (tool === cur) { // 跑的过程中切走了工具，结果就不再往新工具的页面上贴
       const secs = (performance.now() - t0) / 1000;
-      last = { job: r.job, files: r.files, seconds: secs >= 0.1 ? secs.toFixed(1) : "" }; // 太快就不显示用时
+      // anim = 输出是一串帧、要在结果区播放；loop = 几帧一组（工具声明的那个参数，如切帧的列数）
+      last = { job: r.job, files: r.files, seconds: secs >= 0.1 ? secs.toFixed(1) : "", anim: !!tool.anim,
+               loop: tool.anim?.loop ? Math.round(Number(params[tool.anim.loop])) || 0 : 0 }; // 太快就不显示用时
       renderResult({ state: "done", ...last });
       $("#result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
     }
@@ -125,6 +130,8 @@ $("#go").onclick = async () => {
   }
   mountPicker(tools, (id) => { location.hash = id; });
   mountSlots({ onAssign: assign, onRemove: remove, onMove: move });
+  mountPipette();
+  mountFilePickers(() => cur, () => picked, refresh);
   mountDrop(assign);
   mountPaste(paste);
   addEventListener("hashchange", () => show(location.hash.slice(1)));

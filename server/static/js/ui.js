@@ -1,4 +1,5 @@
 // UI 层：渲染（工具下拉 / 上传格 / 参数表单 / 结果区）和纯界面事件，不碰网络
+import { showPlayer, hidePlayer } from "./player.js";
 export const $ = (sel) => document.querySelector(sel);
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -130,6 +131,74 @@ export function renderSlots(t, picked, fresh = new Set()) {
   // 卡片右上角的「要准备多少」：多图格按 min 累加（没写 min = 1 张），可选的格子不算
   const atLeast = t.slots.filter((s) => !s.optional).reduce((n, s) => n + (s.multi ? s.min ?? 1 : 1), 0);
   $("#input-meta").textContent = t.slots.some((s) => s.multi) ? (atLeast > 1 ? `至少 ${atLeast} 张` : "张数不限") : `需要 ${atLeast} 张图`;
+  stopPipette(false); // 格子重画了、图元素换成新的：正在进行的取色先收起
+  document.querySelectorAll(".cpick").forEach((c) => { c.querySelector("[data-pick]").disabled = !(picked[c.dataset.from] || []).length; }); // 没图就没法取色
+  renderFilePickers(t, picked);
+}
+
+/* ---- 文件挑选（type = files 的参数）：留下哪些、按什么顺序，交给下一步 ----
+   状态按「文件本身」记（fpk：参数 id → 留下的 File[]，按顺序），格子里的文件增删、挪动后不会错位；
+   和「全部按原顺序」一样时不设置（隐藏输入框留空），否则存成序号列表的 JSON，collectParams 照常读 */
+const fpk = new Map(); // 参数 id → File[]
+const fpkSame = (sel, files) => sel.length === files.length && sel.every((f, i) => f === files[i]);
+
+export function renderFilePickers(t, picked) {
+  for (const box of document.querySelectorAll(".fpk")) {
+    const m = (t.params || []).find((p) => `p-${p.id}` === box.dataset.param);
+    const files = picked[box.dataset.slot] || [];
+    if (!m || !files.length) { // 还没有文件：格子空着，选择也清掉
+      box.querySelector(".fpk__grid").innerHTML = `<span class="fpk__empty">先把文件放进上面的格子，这里才能挑</span>`;
+      box.querySelector(".fpk__count").textContent = "";
+      if (!files.length) fpk.delete(m?.id);
+      continue;
+    }
+    let sel = fpk.has(m.id) ? fpk.get(m.id).filter((f) => files.includes(f)) : [...files]; // 没设置 = 全部；被移走的文件自动不再留
+    if (fpkSame(sel, files)) fpk.delete(m.id); else fpk.set(m.id, sel);
+    box.querySelector("input").value = fpk.has(m.id) ? JSON.stringify(sel.map((f) => files.indexOf(f))) : "";
+    box.querySelector(".fpk__count").textContent = `留下 ${sel.length} / ${files.length} 张`;
+    box.querySelector(".fpk__grid").innerHTML = files.map((f, i) => {
+      const pos = sel.indexOf(f), on = pos >= 0;
+      return `<div class="fpk__tile checker${on ? " is-on" : ""}" data-i="${i}" role="checkbox" aria-checked="${on}" tabindex="0" aria-label="第 ${i + 1} 张：${esc(f.name)}${on ? `，排在第 ${pos + 1}` : "，没留"}" title="第 ${i + 1} 张：${esc(f.name)}">
+        <img src="${objUrl(f)}" alt="" loading="lazy">
+        ${on ? `<span class="fpk__ord">${pos + 1}</span>
+          <span class="fpk__mv"><button class="mv" type="button" data-mv="-1" title="往前挪一位" aria-label="第 ${i + 1} 张往前挪一位"${pos === 0 ? " disabled" : ""}>${svg("i-chevron", "icon icon--left")}</button>
+          <button class="mv" type="button" data-mv="1" title="往后挪一位" aria-label="第 ${i + 1} 张往后挪一位"${pos === sel.length - 1 ? " disabled" : ""}>${svg("i-chevron", "icon icon--right")}</button></span>` : ""}
+        <span class="fpk__no">${i + 1}</span>
+      </div>`;
+    }).join("");
+  }
+}
+
+// 一张都没留：返回一句提示（「开始处理」按钮会因此灰掉），否则返回 ""
+export const filePickProblem = (t) => (t?.params || []).some((m) => m.type === "files" && document.getElementById(`p-${m.id}`)?.value === "[]")
+  ? "文件挑选：一张都没留" : "";
+
+// getTool / getPicked：取当前工具和各格子的文件；onChange：状态变了（刷新按钮和提示）
+export function mountFilePickers(getTool, getPicked, onChange) {
+  const apply = (e) => {
+    const box = e.target.closest(".fpk");
+    if (!box) return;
+    const act = e.target.closest("[data-fpk]")?.dataset.fpk, mv = e.target.closest("[data-mv]"), tile = e.target.closest(".fpk__tile");
+    if (!act && !mv && !tile) return;
+    const m = getTool().params.find((p) => `p-${p.id}` === box.dataset.param), files = getPicked()[box.dataset.slot] || [];
+    let sel = fpk.has(m.id) ? fpk.get(m.id).filter((f) => files.includes(f)) : [...files];
+    if (act === "all" || act === "reset") sel = [...files];
+    else if (act === "none") sel = [];
+    else if (act === "reverse") sel = sel.reverse();
+    else if (mv) { // 把某张留着的文件在顺序里往前 / 往后挪一位
+      const pos = sel.indexOf(files[+mv.closest(".fpk__tile").dataset.i]), j = pos + +mv.dataset.mv;
+      if (pos >= 0 && j >= 0 && j < sel.length) [sel[pos], sel[j]] = [sel[j], sel[pos]];
+    } else if (tile) { // 点一下：留 ↔ 不留（新留的排在最后）
+      const f = files[+tile.dataset.i];
+      sel = sel.includes(f) ? sel.filter((x) => x !== f) : [...sel, f];
+    }
+    if (fpkSame(sel, files)) fpk.delete(m.id); else fpk.set(m.id, sel);
+    onChange();
+  };
+  $("#params").addEventListener("click", apply);
+  $("#params").addEventListener("keydown", (e) => { // 键盘：焦点在某一格上按空格 / 回车 = 点一下
+    if ((e.key === " " || e.key === "Enter") && e.target.classList.contains("fpk__tile")) { e.preventDefault(); apply(e); }
+  });
 }
 
 // 点格子 = 弹文件选择框（共用一个隐藏 input，按格子决定能不能多选）
@@ -184,7 +253,83 @@ export function mountPaste(onPaste) {
   });
 }
 
-/* ---- 参数表单：按 schema 自动渲染（下拉 / number / text / 开关） ---- */
+/* ---- 吸管取色：点「从图上取色」后，在上传的图上移动有放大镜跟随，在图上点一下 = 取走那个颜色 ---- */
+let pipette = null; // 取色中的状态 { ctrl, slot, img, zoom, probe, hex }
+
+// 把颜色控件画成「当前值」的样子：没值 = 自动（斜块 + auto 文案）
+function paintColor(ctrl) {
+  const v = ctrl.querySelector("input").value;
+  Object.assign(ctrl.querySelector(".cpick__swatch").style, v ? { background: v } : { background: "" });
+  ctrl.querySelector(".cpick__swatch").classList.toggle("cpick__swatch--auto", !v);
+  ctrl.querySelector(".cpick__value").textContent = v || ctrl.dataset.auto;
+  ctrl.querySelector("[data-clear]").hidden = !v;
+}
+
+// commit = 把最后指着的颜色记下来；否则只是收起
+function stopPipette(commit) {
+  if (!pipette) return;
+  const p = pipette;
+  pipette = null;
+  $("#loupe").hidden = true;
+  p.slot.classList.remove("is-picking");
+  p.ctrl.querySelector("[data-pick]").classList.remove("is-on");
+  if (commit && p.hex) p.ctrl.querySelector("input").value = p.hex;
+  paintColor(p.ctrl);
+}
+
+function startPipette(ctrl) {
+  stopPipette(false);
+  const slot = document.querySelector(`.slot[data-slot="${ctrl.dataset.from}"]`), img = slot?.querySelector(".slot__preview img");
+  if (!img?.naturalWidth) return;
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  probe.canvas.width = probe.canvas.height = 11;
+  pipette = { ctrl, slot, img, probe, zoom: $("#loupe canvas").getContext("2d"), hex: "" };
+  slot.classList.add("is-picking");
+  ctrl.querySelector("[data-pick]").classList.add("is-on");
+}
+
+// 鼠标位置 → 图上的像素。放大镜里摆中间那颗像素周围 11×11，中间白框住的就是它；鼠标不在图上返回 ""
+function sample(e) {
+  const p = pipette, r = p.img.getBoundingClientRect(), loupe = $("#loupe"), W = p.img.naturalWidth, H = p.img.naturalHeight;
+  const x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H);
+  if (x < 0 || y < 0 || x >= W || y >= H) { loupe.hidden = true; return ""; }
+  const k = Math.min(11, W, H), x0 = Math.max(0, Math.min(x - (k >> 1), W - k)), y0 = Math.max(0, Math.min(y - (k >> 1), H - k));
+  const z = loupe.querySelector("canvas"), s = z.width / k;
+  p.zoom.imageSmoothingEnabled = false;
+  p.zoom.clearRect(0, 0, z.width, z.height);
+  p.zoom.drawImage(p.img, x0, y0, k, k, 0, 0, z.width, z.height);
+  p.zoom.lineWidth = 4; p.zoom.strokeStyle = "#000"; p.zoom.strokeRect((x - x0) * s + 2, (y - y0) * s + 2, s - 4, s - 4);
+  p.zoom.lineWidth = 2; p.zoom.strokeStyle = "#fff"; p.zoom.strokeRect((x - x0) * s + 1, (y - y0) * s + 1, s - 2, s - 2);
+  p.probe.clearRect(0, 0, 11, 11);
+  p.probe.drawImage(p.img, x0, y0, k, k, 0, 0, k, k);
+  const [cr, cg, cb, ca] = p.probe.getImageData(x - x0, y - y0, 1, 1).data;
+  p.hex = ca < 16 ? "" : "#" + [cr, cg, cb].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase(); // 全透明的像素没有颜色可取
+  loupe.querySelector(".loupe__hex").textContent = p.hex || "透明";
+  loupe.style.left = Math.max(8, Math.min(e.clientX + 18, innerWidth - z.width - 8)) + "px";
+  loupe.style.top = (e.clientY - z.height - 46 > 8 ? e.clientY - z.height - 46 : e.clientY + 22) + "px"; // 优先放在鼠标上方，顶到窗口就放下面
+  loupe.hidden = false;
+  Object.assign(p.ctrl.querySelector(".cpick__swatch").style, { background: p.hex || "" });
+  p.ctrl.querySelector(".cpick__value").textContent = p.hex || "透明";
+  return p.hex;
+}
+
+export function mountPipette() {
+  $("#params").addEventListener("click", (e) => {
+    const ctrl = e.target.closest(".cpick");
+    if (!ctrl) return;
+    if (e.target.closest("[data-pick]")) startPipette(ctrl);
+    else if (e.target.closest("[data-clear]")) { ctrl.querySelector("input").value = ""; paintColor(ctrl); }
+  });
+  document.addEventListener("pointermove", (e) => { if (pipette) sample(e); });
+  document.addEventListener("click", (e) => { // 取色中：点在图上 = 取色，点在别处 = 取消。用捕获阶段，先于「点缩略图换图」拦下
+    if (!pipette) return;
+    e.preventDefault(); e.stopPropagation();
+    stopPipette(e.target === pipette.img);
+  }, true);
+  document.addEventListener("keydown", (e) => { if (pipette && e.key === "Escape") stopPipette(false); });
+}
+
+/* ---- 参数表单：按 schema 自动渲染（下拉 / 颜色 / number / text / 开关） ---- */
 export function renderParams(t) {
   $("#params").innerHTML = (t.params || []).map((m) => {
     const id = `p-${m.id}`;
@@ -204,6 +349,29 @@ export function renderParams(t) {
             </button>`).join("")}</div>
         </div>${hint}</div>`;
     }
+    if (m.type === "color") { // 颜色：用吸管在上传的图上点出来（见 mountPipette），值存在隐藏 input 里
+      return `<div class="param"><span class="param__label" id="l-${esc(m.id)}">${esc(m.label)}</span>
+        <div class="cpick" data-from="${esc(m.pick_from ?? t.slots.find((s) => !s.multi)?.id)}" data-auto="${esc(m.auto ?? "自动")}">
+          <input type="hidden" id="${id}" value="${esc(m.default ?? "")}">
+          <span class="field cpick__field">
+            <span class="cpick__swatch"></span><span class="cpick__value"></span>
+            <button class="x cpick__clear" type="button" data-clear title="恢复自动" aria-label="恢复自动">${svg("i-close")}</button>
+            <button class="cpick__btn" type="button" data-pick aria-labelledby="l-${esc(m.id)}">${svg("i-pipette")}从图上取色</button>
+          </span>
+        </div>${hint}</div>`;
+    }
+    if (m.type === "files") { // 文件挑选：把这个格子里已有的文件列出来，点一下切换留不留；留着的有顺序号（见 mountFilePickers）
+      return `<div class="param param--files"><span class="param__label" id="l-${esc(m.id)}">${esc(m.label)}</span>
+        <div class="fpk" data-param="${id}" data-slot="${esc(m.slot ?? t.slots[0]?.id)}">
+          <div class="fpk__bar"><span class="fpk__count"></span>
+            <button class="fpk__btn" type="button" data-fpk="all">全留</button>
+            <button class="fpk__btn" type="button" data-fpk="none">全不留</button>
+            <button class="fpk__btn" type="button" data-fpk="reverse">倒序</button>
+            <button class="fpk__btn" type="button" data-fpk="reset">恢复原顺序</button></div>
+          <div class="fpk__grid nowheel"></div>
+          <input type="hidden" id="${id}" value="">
+        </div>${hint}</div>`;
+    }
     if (m.type === "checkbox") {
       return `<label class="param param--switch"><span><span class="param__label">${esc(m.label)}</span>${hint}</span>
         <span class="switch"><input type="checkbox" id="${id}"${m.default ? " checked" : ""}><span class="switch__track"></span></span></label>`;
@@ -212,6 +380,7 @@ export function renderParams(t) {
     return `<label class="param"><span class="param__label">${esc(m.label)}</span>
       <input class="field" id="${id}" type="${m.type === "number" ? "number" : "text"}"${m.default !== undefined ? ` value="${esc(m.default)}"` : ""}${m.placeholder ? ` placeholder="${esc(m.placeholder)}"` : ""}${num}>${hint}</label>`;
   }).join("") || `<p class="params__none">这个工具没有需要设置的参数</p>`;
+  document.querySelectorAll(".cpick").forEach(paintColor);
 }
 
 // 按 schema 收集参数值（number/checkbox 自动转型）；数字超出 min/max 就地报错
@@ -221,6 +390,7 @@ export function collectParams(t) {
     const el = document.getElementById(`p-${m.id}`);
     if (!el) continue;
     if (m.type === "checkbox") out[m.id] = el.checked;
+    else if (m.type === "files") out[m.id] = el.value ? JSON.parse(el.value) : null;
     else if (m.type === "number") {
       if (el.value === "" || !el.checkValidity()) {
         el.focus();
@@ -245,9 +415,14 @@ export function renderRunHint({ missing = [], ignored = 0, full, note } = {}) {
 }
 
 /* ---- 结果区：常驻。空态说明会输出什么；跑完换成缩略图墙 ---- */
-export function renderResult({ state, outputs = "", job, files = [], seconds }) {
+// anim = 这个工具的输出是一串帧（工具定义里的 anim）；loop = 默认几帧一组循环（如切帧按列数）
+export function renderResult({ state, outputs = "", job, files = [], seconds, anim = false, loop = 0 }) {
   const done = state === "done", busy = state === "busy";
   const card = $("#result");
+  const play = done && anim && files.length > 1; // 结果是一串帧：左侧直接播放（player.js）
+  card.classList.toggle("card--anim", play);
+  if (play) showPlayer(files.map((f) => `/output/${job}/${encodeURIComponent(f)}`), { loop });
+  else hidePlayer();
   card.classList.toggle("card--ready", done);
   card.classList.toggle("card--busy", busy);
   $("#result-empty").hidden = done;

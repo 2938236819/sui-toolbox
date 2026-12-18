@@ -23,6 +23,7 @@ register({
          "optional": True, "prefix": "__ref_"},
     ],
     "outputs": "每张输入帧对应一张同尺寸的透明 PNG，文件名带 _aligned",
+    "anim": {},
     "params": [
         {"id": "anchor", "label": "锚点", "type": "select", "default": "bottom-center",
          "hint": "所有帧按这个点摆到同一位置",

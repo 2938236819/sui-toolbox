@@ -105,6 +105,7 @@ register({
          "multi": True, "min": 2},
     ],
     "outputs": "关键帧原样保留，每相邻两张之间补 N 张（例如 3 张关键帧、每段补 3 张 → 共 9 张 PNG）",
+    "anim": {},
     "params": [
         {"id": "count", "label": "每段补几张", "type": "number", "default": 3, "min": 1,
          "hint": "每相邻两张关键帧之间自动生成几张"},

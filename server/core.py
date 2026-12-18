@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi.responses import StreamingResponse
 from PIL import Image
 
-ROOT = Path(__file__).parent.parent
+ROOT = Path(__file__).resolve().parent.parent  # resolve：从别的目录直接运行工具文件时，也不会把 uploads/ output/ 建到别处
 UPLOADS = ROOT / "uploads"
 OUTPUT = ROOT / "output"
 UPLOADS.mkdir(exist_ok=True)
