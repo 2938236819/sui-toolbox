@@ -1,6 +1,6 @@
 {
   "name": "sui-preview-node",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "素材工具箱的 toonflow 预览节点：精灵图不切分直接播，接「全部结果」播整串帧，去底色 / 底边对齐可先试看"

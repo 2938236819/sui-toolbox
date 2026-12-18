@@ -6,15 +6,18 @@ export type Loop = "loop" | "pingpong" | "once";
 export type Zoom = "fit" | 1 | 2 | 4;
 export type ExportFormat = "gif" | "webp" | "mp4";
 export type Cell = [number, number]; // 精灵图上的第几行、第几列（从 0 数）
+export type Direction = "lr" | "rl" | "tb" | "bt"; // 播放方向：左→右、右→左、上→下、下→上
+export const DIRECTIONS: [Direction, string][] = [["lr", "左→右"], ["rl", "右→左"], ["tb", "上→下"], ["bt", "下→上"]];
+export type Range = number | "all" | "custom" | `c${number}`; // 播放范围：全部 / 某一行（行号）/ 某一列（"c" + 列号）/ 自选一段
 export type PreviewState = {
   cols: number; rows: number;
-  range: number | "all" | "custom"; from: Cell; to: Cell; // 播放范围：全部 / 某一行 / 自选一段（起点格 → 终点格）
+  range: Range; from: Cell; to: Cell; direction: Direction; // 播放范围（自选一段 = 起点格 → 终点格）和播放方向
   fps: number; loop: Loop;
   bg: "checker" | "white" | "black"; zoom: Zoom; key: boolean; align: boolean; grid: boolean;
   exportFormat: ExportFormat; exportScale: 1 | 2 | 4;
 };
 export const DEFAULTS: PreviewState = {
-  cols: 8, rows: 3, range: "all", from: [0, 0], to: [0, 0], fps: 8, loop: "loop",
+  cols: 8, rows: 3, range: "all", from: [0, 0], to: [0, 0], direction: "lr", fps: 8, loop: "loop",
   bg: "checker", zoom: "fit", key: true, align: false, grid: false, exportFormat: "gif", exportScale: 2,
 };
 export const FPS = [3, 6, 8, 10, 12, 15, 20, 24, 30];
@@ -23,7 +26,7 @@ type Frame = { raw: HTMLCanvasElement; r: number; c: number; cache: Record<strin
 export type Source = { kind: "sheet"; img: HTMLCanvasElement } | { kind: "frames"; imgs: HTMLCanvasElement[] };
 export type Built = {
   frames: Frame[]; unit: number; sheet: HTMLCanvasElement | null;
-  rowsInfo: number[]; hasBg: boolean; key: number[] | null;
+  rowsInfo: number[]; colsInfo: number[]; hasBg: boolean; key: number[] | null;
   grid: { cols: number; rows: number } | null; // 精灵图几列几行（点选范围要用）；不是精灵图时为 null
 };
 
@@ -34,6 +37,7 @@ export interface Ctx {
   idx: Ref<number>;
   count: Ref<number>;
   rowsInfo: Ref<number[]>;
+  colsInfo: Ref<number[]>;
   isSheet: Ref<boolean>;
   hasBg: Ref<boolean>;
   loading: Ref<boolean>;
@@ -164,7 +168,7 @@ export function buildFrames(source: Source, s: PreviewState): Built {
     return {
       frames: source.imgs.map((raw, n) => ({ raw, r: 0, c: n, cache: {} })),
       unit: Math.max(1, ...source.imgs.map(i => Math.max(i.width, i.height))),
-      sheet: null, rowsInfo: [], hasBg: false, key: null, grid: null,
+      sheet: null, rowsInfo: [], colsInfo: [], hasBg: false, key: null, grid: null,
     };
   }
   const img = source.img;
@@ -183,17 +187,34 @@ export function buildFrames(source: Source, s: PreviewState): Built {
     }
   }
   const rowsInfo = Array.from({ length: rows }, (_, r) => all.filter(f => f.r === r).length);
+  const colsInfo = Array.from({ length: cols }, (_, c) => all.filter(f => f.c === c).length);
   return {
-    frames: all.filter(f => inRange(s, f.r, f.c, cols)),
-    unit: Math.max(cw, ch), sheet: img, rowsInfo, hasBg: !!key && key[3] > 0, key,
+    frames: sortFrames(all.filter(f => inRange(s, f.r, f.c, cols)), s.direction),
+    unit: Math.max(cw, ch), sheet: img, rowsInfo, colsInfo, hasBg: !!key && key[3] > 0, key,
     grid: { cols, rows },
   };
 }
 
-/** 这一格在不在播放范围里：全部 / 某一行 / 自选一段（起点格 → 终点格） */
+/** 这一格在不在播放范围里：全部 / 某一行 / 某一列 / 自选一段（起点格 → 终点格） */
 export function inRange(s: PreviewState, r: number, c: number, cols: number): boolean {
   if (s.range === "custom") return cellPath(s.from, s.to, cols)(r, c);
-  return s.range === "all" || r === +s.range;
+  if (s.range === "all") return true;
+  if (typeof s.range === "string" && s.range.startsWith("c")) return c === Number(s.range.slice(1)); // "c2" = 第 3 列
+  return r === +s.range;
+}
+
+/**
+ * 按播放方向排这些帧（原地排）。精灵图常常一行是一个动作、或者一列是一个动作：
+ * 左→右 / 右→左 = 一行一行地走（从上往下换行），行内按箭头；
+ * 上→下 / 下→上 = 一列一列地走（从左往右换列），列内按箭头。
+ */
+export function sortFrames(frames: Frame[], direction: Direction): Frame[] {
+  const key = (f: Frame): [number, number] =>
+    direction === "lr" ? [f.r, f.c] : direction === "rl" ? [f.r, -f.c] : direction === "tb" ? [f.c, f.r] : [f.c, -f.r];
+  return frames.sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    return ka[0] - kb[0] || ka[1] - kb[1];
+  });
 }
 
 /**

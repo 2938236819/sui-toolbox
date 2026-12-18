@@ -41,7 +41,14 @@
       <el-select v-model="ctx.s.range" class="suiMid" size="small" title="播放哪一段" @change="onRange">
         <el-option value="all" :label="`全部（${total} 帧）`" />
         <el-option v-for="(n, r) in ctx.rowsInfo.value" :key="r" :value="r" :label="`第 ${r + 1} 行（${n} 帧）`" />
+        <el-option v-for="(n, c) in ctx.colsInfo.value" :key="`c${c}`" :value="`c${c}`" :label="`第 ${c + 1} 列（${n} 帧）`" />
         <el-option value="custom" :label="customLabel" />
+      </el-select>
+    </span>
+    <span v-if="ctx.isSheet.value" class="suiGroup">
+      <span class="suiLb">方向</span>
+      <el-select v-model="ctx.s.direction" class="suiMid" size="small" title="选中的范围按哪个方向排着播：一行是一个动作选左→右；一列是一个动作选上→下">
+        <el-option v-for="[v, l] in DIRECTIONS" :key="v" :label="l" :value="v" />
       </el-select>
     </span>
     <span v-else class="suiGroup">来源：全部结果 · {{ ctx.count.value }} 张</span>
@@ -78,9 +85,15 @@
     <div v-if="ctx.isSheet.value" class="suiRow">
       <label>列<el-input-number v-model="ctx.s.cols" class="suiNum" size="small" :min="1" :max="64" :controls="false" title="列数" /></label>
       <label>行<el-input-number v-model="ctx.s.rows" class="suiNum" size="small" :min="1" :max="64" :controls="false" title="行数" /></label>
+      <el-select v-model="ctx.s.direction" class="suiGrow" size="small" title="选中的范围按哪个方向排着播：一行是一个动作选左→右；一列是一个动作选上→下">
+        <el-option v-for="[v, l] in DIRECTIONS" :key="v" :label="l" :value="v" />
+      </el-select>
+    </div>
+    <div v-if="ctx.isSheet.value" class="suiRow">
       <el-select v-model="ctx.s.range" class="suiGrow" size="small" title="播放哪一段" @change="onRange">
         <el-option value="all" :label="`全部（${total} 帧）`" />
         <el-option v-for="(n, r) in ctx.rowsInfo.value" :key="r" :value="r" :label="`第 ${r + 1} 行（${n} 帧）`" />
+        <el-option v-for="(n, c) in ctx.colsInfo.value" :key="`c${c}`" :value="`c${c}`" :label="`第 ${c + 1} 列（${n} 帧）`" />
         <el-option value="custom" :label="customLabel" />
       </el-select>
     </div>
@@ -91,7 +104,7 @@
   <div
     v-if="ctx.s.range === 'custom'"
     class="suiPick"
-    title="起点终点在同一行：沿这一行；在同一列：沿这一列；否则按从左到右、从上到下，取两个格子中间的这些。也可以打开「切分线」，在画面上点两下：先起点、后终点">
+    title="起点终点在同一行：沿这一行；在同一列：沿这一列；否则按从左到右、从上到下，取两个格子中间的这些。选中的范围按「方向」排着播。也可以打开「切分线」，在画面上点两下：先起点、后终点">
     <span class="suiLb">起点</span>
     <el-input-number v-model="ctx.fromRow" class="suiNum" size="small" :min="1" :max="ctx.gridRows.value" :controls="false" title="起点：第几行" />行
     <el-input-number v-model="ctx.fromCol" class="suiNum" size="small" :min="1" :max="ctx.gridCols.value" :controls="false" title="起点：第几列" />列
@@ -157,7 +170,7 @@
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import { ElInputNumber, ElOption, ElSelect } from "element-plus";
-import { FPS, type Ctx } from "./engine";
+import { DIRECTIONS, FPS, type Ctx } from "./engine";
 import Thumb from "./Thumb.vue";
 
 // 操作区：卡片里（紧凑）和全屏里（设置排一行）共用这一份。

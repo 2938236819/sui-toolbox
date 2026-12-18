@@ -60,7 +60,7 @@ import Controls from "./Controls.vue";
  * 「去底色」「底边对齐」只是试看，不生成文件。节点是透明的：右边两个出口把接进来的原样递给下游，可以串在线上。
  */
 const STORE = "sui-preview"; // 记住上次用的设置，下一个新节点直接沿用
-const EMPTY: Built = { frames: [], unit: 96, sheet: null, rowsInfo: [], hasBg: false, key: null, grid: null };
+const EMPTY: Built = { frames: [], unit: 96, sheet: null, rowsInfo: [], colsInfo: [], hasBg: false, key: null, grid: null };
 
 defineOptions({
   inheritAttrs: false,
@@ -103,6 +103,7 @@ const version = ref(0); // 帧或试看开关变了就 +1，缩略图靠它知�
 const idx = ref(0);
 const count = ref(0);
 const rowsInfo = ref<number[]>([]);
+const colsInfo = ref<number[]>([]);
 const isSheet = ref(false);
 const hasBg = ref(false);
 const playing = ref(!matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -124,6 +125,7 @@ function apply() {
   if (clock.i >= count.value) clock.i = 0;
   idx.value = clock.i;
   rowsInfo.value = b.rowsInfo;
+  colsInfo.value = b.colsInfo;
   isSheet.value = !!b.sheet;
   hasBg.value = b.hasBg;
   version.value++;
@@ -179,7 +181,7 @@ async function load() {
   }
 }
 watch(ups, load, { deep: true });
-watch(() => [s.cols, s.rows, s.range, s.from[0], s.from[1], s.to[0], s.to[1], s.key, s.align], rebuild);
+watch(() => [s.cols, s.rows, s.range, s.direction, s.from[0], s.from[1], s.to[0], s.to[1], s.key, s.align], rebuild);
 watch(() => [s.grid, s.bg, s.zoom], redraw);
 watch(() => [s.fps, s.loop], () => { clock.fps = s.fps; clock.loop = s.loop; }, { immediate: true });
 
@@ -382,7 +384,7 @@ nodeEvent.on("canConnect", (connection, { edges }) =>
 
 // 四个输入框的取值 / 写回用属性直接挂在这个对象上（不能展开进去：展开会把当时的值抄成固定数字）
 provide<Ctx>("suiPreview", Object.defineProperties({
-  s, playing, idx, count, rowsInfo, isSheet, hasBg, loading, error, version, stages,
+  s, playing, idx, count, rowsInfo, colsInfo, isSheet, hasBg, loading, error, version, stages,
   redraw, first, prev, next, toggle, jump, pick,
   frame: i => (built.value.frames[i] ? view(built.value.frames[i], s, built.value) : null),
   localCount: computed(() => local.value.length),
@@ -394,17 +396,18 @@ provide<Ctx>("suiPreview", Object.defineProperties({
 // ---- 给 AI 用的函数（画布工具里的 node:xxx）----
 nodeTools.register({
   name: "status",
-  description: "返回预览节点的来源（是不是精灵图）、帧数、每行几帧和当前设置",
+  description: "返回预览节点的来源（是不是精灵图）、帧数、每行 / 每列几帧、每一帧在精灵图的第几行第几列（按播放顺序）和当前设置",
   parameters: z.object({}),
   execute: () => ({
-    sheet: isSheet.value, frames: count.value, rowsInfo: rowsInfo.value, loading: loading.value, error: error.value,
+    sheet: isSheet.value, frames: count.value, rowsInfo: rowsInfo.value, colsInfo: colsInfo.value, loading: loading.value, error: error.value,
+    cells: built.value.frames.map(f => `${f.r},${f.c}`), // 现在播放的每一帧在精灵图的第几行、第几列（从 0 数），按播放顺序
     settings: JSON.parse(JSON.stringify(s)), local: local.value.map(m => m.url),
     from: s.from, to: s.to, exporting: exporting.value,
   }),
 });
 nodeTools.register({
   name: "set",
-  description: "改预览设置，或指定工作区里的图片作为要预览的图。settings 可填 cols 列数、rows 行数、range（'all'、行号或 'custom' 自选一段，配合 from / to：[行, 列]，从 0 数）、fps、loop（loop/pingpong/once）、bg（checker/white/black）、zoom（'fit'/1/2/4）、key 去底色、align 底边对齐、grid 切分线；files 是工作区相对路径，会替换本机选的图。",
+  description: "改预览设置，或指定工作区里的图片作为要预览的图。settings 可填 cols 列数、rows 行数、range（'all'、行号、'c列号' 如 'c1' 表示第 2 列，或 'custom' 自选一段，配合 from / to：[行, 列]，从 0 数）、direction（lr 左→右 / rl 右→左 / tb 上→下 / bt 下→上）、fps、loop（loop/pingpong/once）、bg（checker/white/black）、zoom（'fit'/1/2/4）、key 去底色、align 底边对齐、grid 切分线；files 是工作区相对路径，会替换本机选的图。",
   parameters: z.object({
     settings: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.number())])).optional(),
     files: z.array(z.string().min(1)).optional(),
@@ -419,7 +422,11 @@ nodeTools.register({
       await load();
     }
     rebuild();
-    return { frames: count.value, rowsInfo: rowsInfo.value, from: s.from, to: s.to, settings: JSON.parse(JSON.stringify(s)) };
+    // cells = 现在播放的每一帧在精灵图的第几行、第几列（从 0 数），按播放顺序——设完直接能看到结果对不对
+    return {
+      frames: count.value, rowsInfo: rowsInfo.value, colsInfo: colsInfo.value, from: s.from, to: s.to,
+      cells: built.value.frames.map(f => `${f.r},${f.c}`), settings: JSON.parse(JSON.stringify(s)),
+    };
   },
 });
 nodeTools.register({
