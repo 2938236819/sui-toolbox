@@ -19,12 +19,18 @@ def job_id() -> str:
 
 
 def save_uploads(files: list, jid: str) -> list:
-    """上传文件落盘到 uploads/<job>/，返回路径列表"""
+    """上传文件落盘到 uploads/<job>/，返回路径列表。同名文件自动改名（a.png、a_2.png…），互不覆盖"""
     d = UPLOADS / jid
     d.mkdir(parents=True, exist_ok=True)
-    out = []
+    out, used = [], set()
     for f in files:
-        p = d / Path(f.filename).name
+        src = Path(f.filename)
+        name, n = src.name, 1
+        while name in used:  # 连续粘贴的截图浏览器都取名 image.png
+            n += 1
+            name = f"{src.stem}_{n}{src.suffix}"
+        used.add(name)
+        p = d / name
         p.write_bytes(f.file.read())
         out.append(p)
     return out
@@ -63,3 +69,19 @@ def unify_canvas(frames: list) -> list:
         canvas.alpha_composite(f, ((cw - f.size[0]) // 2, ch - f.size[1]))
         out.append(canvas)
     return out
+
+
+if __name__ == "__main__":  # python core.py → 自检：同名上传不互相覆盖
+    class _Up:
+        def __init__(self, name: str, data: bytes):
+            self.filename, self.file = name, io.BytesIO(data)
+
+    _jid = "selfcheck_" + job_id()
+    try:
+        a, b, r = save_uploads([_Up("image.png", b"one"), _Up("image.png", b"two"), _Up("__ref_image.png", b"ref")], _jid)
+        assert [p.name for p in (a, b, r)] == ["image.png", "image_2.png", "__ref_image.png"], "同名应改成 _2，且保住 __ref_ 前缀"
+        assert (a.read_bytes(), b.read_bytes()) == (b"one", b"two"), "内容不能被覆盖"
+    finally:
+        import shutil
+        shutil.rmtree(UPLOADS / _jid, ignore_errors=True)
+    print("selfcheck OK")

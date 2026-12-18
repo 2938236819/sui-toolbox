@@ -24,9 +24,11 @@ app = FastAPI(title="素材工具箱",
 
 @app.get("/api/tools")
 def tools():
-    """工具清单（网页渲染表单 + AI 发现用），含参数 schema"""
+    """工具清单（网页渲染表单 + AI 发现用），含上传格 slots、输出说明 outputs 和参数 schema"""
     return {"tools": [
-        {k: t[k] for k in ("id", "name", "desc", "multi", "params")} for t in REGISTRY
+        {**{k: t[k] for k in ("id", "name", "desc", "slots", "outputs", "params")},
+         "multi": any(s.get("multi") for s in t["slots"])}  # 旧字段保留：是否有收多张的格子
+        for t in REGISTRY
     ]}
 
 

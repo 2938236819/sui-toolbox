@@ -23,11 +23,16 @@ def run(files: list, params: dict) -> list:
 register({
     "id": "remove-bg",
     "name": "抠背景",
-    "desc": "单图去底：不填颜色=四角自动识别；填 hex 色值（如 #ffffff）则去除指定颜色，容差控制范围",
-    "multi": False,
+    "desc": "去掉单张图片的纯色背景：不填颜色就自动识别四角底色，也可以指定颜色和容差",
+    "slots": [
+        {"id": "image", "label": "要去底的图片", "hint": "底色比较干净的单张图片，PNG / JPG 都行"},
+    ],
+    "outputs": "1 张去掉背景的透明 PNG",
     "params": [
-        {"id": "key_color", "label": "要去掉的底色（hex，留空=自动识别四角）", "type": "text", "default": ""},
-        {"id": "tolerance", "label": "容差（越大去得越多，默认 110）", "type": "number", "default": 110},
+        {"id": "key_color", "label": "要去掉的底色", "type": "text", "default": "", "placeholder": "留空 = 自动识别四角",
+         "hint": "自动识别不准时，手填色值，如 #ffffff"},
+        {"id": "tolerance", "label": "容差", "type": "number", "default": 110, "min": 1,
+         "hint": "越大去得越多，也越容易误伤主体边缘"},
     ],
     "run": run,
 })

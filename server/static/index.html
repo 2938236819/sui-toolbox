@@ -2,33 +2,99 @@
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>素材工具箱</title>
 <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-<aside class="sidebar">
-  <h1 class="sidebar__brand">素材工具箱</h1>
-  <div id="tools"></div>
-  <div class="sidebar__ai-hint">同一套接口给 AI 调：<br>接口文档 /docs<br>机器清单 /api/tools<br>统一入口 POST /api/run/&lt;工具id&gt;<br>AI 用 curl/fetch POST 文件即可</div>
-</aside>
-<main class="main">
-  <h2 class="main__title" id="t-name"></h2>
-  <div class="main__desc" id="t-desc"></div>
-  <div class="dropzone" id="dropzone">
-    <div class="dropzone__icon">⬇</div>
-    <div class="dropzone__text">拖拽文件到这里，或点击选择</div>
-    <div class="dropzone__hint" id="multi-hint"></div>
-    <div class="file-chips"></div>
+<!-- 图标库：全部线性图标，统一 1.8 描边圆头 -->
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.5m-5.5 5L12 4.5l5.5 5M4 15.5v3a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4a.6.6 0 0 0 .9.5l11.6-7.2a.6.6 0 0 0 0-1L8.4 4.3a.6.6 0 0 0-.9.5z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10.5m-5-4.5 5 5 5-5M4.5 19.5h15"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11m0-11-11 11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.7" cy="10" r="1.4"/><path d="m20.5 15.5-4.5-4.5-8 8.5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 7-5 5 5 5m7-10 5 5-5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></symbol>
+</svg>
+
+<header class="topbar">
+  <a class="brand" href="/"><svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/></svg>素材工具箱</a>
+  <div class="topbar__right">
+    <a class="topbar__link" href="/docs" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>API 文档</a>
+    <div class="picker" id="picker" data-dd>
+      <button class="picker__btn" id="picker-btn" type="button" data-toggle aria-haspopup="listbox" aria-expanded="false" title="切换工具">
+        <span class="picker__label">当前工具</span>
+        <span class="picker__name" id="picker-name"></span>
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <div class="dd__panel picker__panel" id="picker-panel" data-panel role="listbox" aria-label="选择工具" hidden></div>
+    </div>
   </div>
-  <div id="params"></div>
-  <button class="btn-go" id="go">开始处理</button>
-  <div class="error" id="error"></div>
-  <div class="result" id="result" style="display:none;">
-    <a class="result__zip" id="zip-link" href="#">⬇ 全部下载（zip）</a>
-    <h3 class="result__title">结果文件</h3>
-    <div class="file-list" id="file-list"></div>
+</header>
+
+<main class="work">
+  <section class="work__head">
+    <h1 id="t-name"></h1>
+    <p id="t-desc"></p>
+  </section>
+
+  <section class="board">
+    <section class="card" id="card-input" aria-labelledby="h-input">
+      <header class="card__head">
+        <span class="step"><span class="step__no">1</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
+        <h2 id="h-input">准备素材</h2>
+        <span class="card__meta" id="input-meta"></span>
+      </header>
+      <div class="slots" id="slots"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-params">
+      <header class="card__head">
+        <span class="step"><span class="step__no">2</span></span>
+        <h2 id="h-params">设置参数</h2>
+      </header>
+      <div class="params" id="params"></div>
+    </section>
+  </section>
+
+  <div class="run">
+    <p class="run__hint" id="run-hint"></p>
+    <button class="btn-run" id="go" type="button"><svg class="icon icon--fill" aria-hidden="true"><use href="#i-play"/></svg><span id="go-text">开始处理</span></button>
   </div>
+  <p class="alert" id="error" role="alert"><b id="error-title">处理失败</b><span id="error-text"></span></p>
+
+  <section class="card card--result" id="result" aria-labelledby="h-result">
+    <header class="card__head">
+      <span class="step"><span class="step__no">3</span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
+      <h2 id="h-result">查看结果</h2>
+      <span class="card__meta" id="result-meta"></span>
+      <a class="btn-zip" id="zip-link" href="#" hidden><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>全部下载 .zip</a>
+    </header>
+    <div class="result__empty" id="result-empty">
+      <div class="result__ghosts" aria-hidden="true">
+        <span class="ghost" style="--i:0"><svg class="icon"><use href="#i-image"/></svg></span>
+        <span class="ghost" style="--i:1"><svg class="icon"><use href="#i-image"/></svg></span>
+        <span class="ghost" style="--i:2"><svg class="icon"><use href="#i-image"/></svg></span>
+        <span class="ghost" style="--i:3"><svg class="icon"><use href="#i-image"/></svg></span>
+        <span class="ghost" style="--i:4"><svg class="icon"><use href="#i-image"/></svg></span>
+      </div>
+      <div>
+        <h3 id="result-title"></h3>
+        <p id="result-sub"></p>
+        <p class="result__out" id="result-out"></p>
+      </div>
+    </div>
+    <div class="gallery" id="gallery" hidden></div>
+  </section>
 </main>
+
+<footer class="foot">AI 调用同一套接口：<code>/docs</code> 接口文档 · <code>/api/tools</code> 工具清单 · <code>POST /api/run/&lt;工具id&gt;</code> 统一入口</footer>
+<input type="file" id="fpick" accept="image/*" hidden>
+
 <script type="module" src="/js/app.js"></script>
 </body>
 </html>
