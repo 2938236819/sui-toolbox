@@ -2,6 +2,8 @@
 
 游戏素材处理工具集：网页给 wfm 手动用，同一套 REST 接口给 AI 调。
 
+每个工具只做一件事，不把几件事混在一起（比如切帧不负责抠图）；要几步就串几个工具。
+
 ## 启动
 
 ```bash
@@ -15,13 +17,63 @@ cd server && python3 main.py
 
 | 工具 | 接口 | 用途 |
 |---|---|---|
+| 切帧 | POST /api/run/sheet-cut | 按列数 / 行数把精灵图切成单帧。只切不抠，每帧和格子一样大、底色原样保留 |
+| 抠背景 | POST /api/run/remove-bg | 去掉纯色背景，一张或多张（可直接接切帧的结果）。只抠不裁，大小位置不变；四角自动识别底色，或指定 hex 颜色 + 容差 |
+| 挑选帧 | POST /api/run/pick-frames | 从上一步的一组文件里挑出要留的、排好顺序（网页 / 节点里勾选和排序），另有三个筛子：去掉空白帧、每隔几张留一张、倒序。文件原样复制 |
 | 帧对齐 | POST /api/run/align-frames | 透明帧统一画布锚点对齐（bottom-center 角色帧 / center 图标）；`__ref_` 前缀文件作身高基准 |
-| 切帧抠图 | POST /api/run/sheet-cut | sprite sheet 网格切帧 + 自动抠底色（白/黑/洋红/透明底） |
-| UI 一图切分 | POST /api/run/ui-cut | 一图多元素按连通域自动切分（自动清噪） |
-| 抠背景 | POST /api/run/remove-bg | 单图去底：四角自动识别底色，或指定 hex 颜色 + 容差 |
-| 帧插值 | POST /api/run/interpolate | 开始帧 + 结束帧 → 光流插值生成中间帧 |
+| 裁透明边 | POST /api/run/trim-alpha | 去掉透明图四周的透明留白（可留边），一张或多张；各裁各的，要统一大小再接帧对齐 |
+| UI 一图切分 | POST /api/run/ui-cut | 透明底大图里多个元素按连通域自动切分（白底的先接抠背景） |
+| 帧插值 | POST /api/run/interpolate | 按动作顺序给 2 张以上关键帧 → 每相邻两张之间光流补帧（关键帧原样保留） |
 
 计划中：toonflow 画布解析（ROWS 按行切方向序列）、视频抽帧流水线。
+
+## 网页功能
+
+- **上传**：点击选择、拖拽、`⌘V` 粘贴截图（鼠标停在哪格就进哪格）。
+- **外观**：右上角「外观」换底色 / 主色 / 圆角，点了立刻生效，记在浏览器里（`localStorage` 的 `sui-look`）。加主题或改默认值：`static/css/style.css` 顶部的变量 + `static/js/look.js` 的清单。
+- **动画预览**：工具定义里带 `"anim"` 的（输出是一串帧），结果区左侧直接播放，可调速、放大、分组循环；`{"loop": "参数id"}` = 默认按那个参数分组（切帧按列数，一行一个动作）。
+- **文件挑选**（「挑选帧」）：把文件放进格子后，参数区列出每一张；点一下切换留不留，留着的有顺序号，鼠标移上去用箭头挪动；有全留、全不留、倒序、恢复原顺序。一张都不留时「开始处理」会灰掉。
+
+## toonflow 节点插件
+
+`toonflow-plugins/` 里是两个 toonflow 节点插件：`suiToolbox`（素材工具箱）和 `suiPreview`（精灵预览）。
+
+**素材工具箱（`suiToolbox/`）**：在 toonflow 画布上拖出「素材工具箱」节点，选工具、调参数、点运行，节点直接调本机工具箱接口（`http://127.0.0.1:8898`），结果存回 toonflow 项目。工具清单、上传格、参数表单都来自 `/api/tools`——工具箱加了新工具，节点里自动出现，不用改插件。
+
+- **用之前先启动工具箱**（`cd server && python3 main.py`），节点顶部显示「工具箱已连接」才能运行。
+- **入口 = 上传格**：接上游节点的图片即可；没连线的格子点「＋」从本机选图，多张的格子可以接多条线。
+- **文件挑选**（如「挑选帧」）：节点里列出上游的全部文件，点一下切换留不留、留着的有顺序号、箭头挪动，只把留下的按排好的顺序交给下一步。
+- **工具箱里的工具有变化时**（加了新工具、改了名）：打开节点的「工具」下拉会自动重新读取，不用刷新画布。
+- **两个出口**：「第一张」是普通图片口，能接 toonflow 自带的图片相关节点；「全部结果」是整串结果的清单文件（`assets/<节点ID>/<任务号>_frames.json`），接给下游的素材工具箱节点，例如 切帧 → 抠背景 → 帧对齐。
+- **节点函数（给 AI 用）**：`node:status`（看连接、工具、参数）、`node:run`（运行，可指定工具）、`node:setInputs`（设工具 / 参数，把工作区里的图片放进上传格）。
+
+**精灵预览（`suiPreview/`）**：在画布上直接看精灵动画，先看效果再决定要不要处理；不需要开着工具箱。
+
+- **精灵图不切分直接播**：接一张精灵图，填列数 / 行数就连上自动播；可只播某一行，空白格自动跳过。接「全部结果」就播整串帧。
+- **试看处理**：「去底色」「底边对齐」只在画面上模拟抠背景 / 帧对齐之后的样子，不生成文件；「切分线」把整张图和格子线叠在一起，高亮当前帧。
+- **播放**：帧率、循环方式、背景、缩放、点缩略图跳帧、角上按钮全屏（Esc 关闭）。
+- **自选一段**：播放范围选「自选一段」，或者在「切分线」画面上点两下（先起点、后终点，Esc 还原）。同一行沿行、同一列沿列，其余按从左到右、从上到下取中间的格子；也可以填起点终点的行列。
+- **导出演示**：把当前这一段导出成 GIF / WebP / MP4（原大 / 2 倍 / 4 倍），用 toonflow 自带的视频引擎生成，导出完弹出保存窗口。
+- **串在线上**：右边两个出口把接进来的图片和清单原样递给下游，例如 图片 → 精灵预览 → 切帧 → 抠背景 → 精灵预览。
+- **节点函数（给 AI 用）**：`node:status`、`node:set`（改设置，或指定工作区里的图片）、`node:export`（导出演示）。
+
+改插件的流程：在 toonflow 里把本仓库目录打开为项目（`openProject`）→ 改 `toonflow-plugins/<名字>/src/` → 升它的 `package.json` 的 `version` → `developPlugin build` → `developPlugin install`（`path` 填 `toonflow-plugins/<名字>`）。install 需要 toonflow 窗口在前台、并且没有别的被遮住的页面连着（比如用完的浏览器页面先关掉），否则会超时。
+
+## 备份与恢复
+
+代码托管在 GitHub（仓库 `sui-toolbox`）。跟 toonflow 插件有关的东西分两处：
+
+| 东西 | 在哪 | 在不在 GitHub 上 |
+|---|---|---|
+| 插件源码 | 本仓库 `toonflow-plugins/<名字>/src/` | 在 |
+| 插件编译好的安装文件 | 本仓库 `toonflow-plugins/<名字>/build/<名字>.umd.js` | 在 |
+| toonflow 实际加载的那一份 | toonflow 的数据目录 `data/nodes/`（这台机器上是 `/Applications/data/nodes/`） | 不在，是从上面的文件装过去的 |
+
+换电脑或重装 toonflow 后恢复：
+
+1. 克隆本仓库，按上面「启动」把工具箱跑起来。
+2. 把 `toonflow-plugins/*/build/*.umd.js` 这两个文件复制到 toonflow 的 `data/nodes/`，重启 toonflow。也可以在 toonflow 里把本仓库目录打开为项目，对每个插件执行一次 `developPlugin install`。
+
 
 ## AI 调用示例
 
@@ -29,10 +81,18 @@ cd server && python3 main.py
 # 工具发现（机器可读清单：/openapi.json；每个工具的 slots = 要传几份文件、params = 参数 schema）
 curl http://127.0.0.1:8898/api/tools
 
+# 切帧（只切）：8 列 3 行的精灵图 → 24 帧，底色原样保留
+curl -X POST http://127.0.0.1:8898/api/run/sheet-cut \
+  -F "files=@sheet.png" -F 'params={"cols":8,"rows":3}'
+# → {"job": "...", "count": 24, "files": [...], "download": "/output/<job>.zip"}
+
+# 抠背景（只抠，可一次多张）：接上面切出来的帧，大小位置不变
+curl -X POST http://127.0.0.1:8898/api/run/remove-bg \
+  -F "files=@frame_0.png" -F "files=@frame_1.png" -F 'params={"key_color":"","tolerance":110}'
+
 # 帧对齐（多文件上传；参数放 params，JSON）
 curl -X POST http://127.0.0.1:8898/api/run/align-frames \
   -F "files=@walk_0.png" -F "files=@idle_0.png" -F 'params={"anchor":"bottom-center"}'
-# → {"job": "...", "files": [...], "download": "/output/<job>.zip"}
 
 # 下载结果
 curl http://127.0.0.1:8898/output/<job>.zip -o result.zip
@@ -48,6 +108,11 @@ server/
 └── static/        # 网页前端（原生 HTML/JS，零构建）
 uploads/           # 上传暂存（按 job 分目录）
 output/            # 处理结果（按 job 分目录）
+toonflow-plugins/  # toonflow 节点插件：suiToolbox 素材工具箱、suiPreview 精灵预览（src/ 源码，build/ 编译好的安装文件）
 ```
 
-新工具加入方式：`tools/` 放实现 → `tool_defs/` 放一个定义文件（`slots` 写清要准备几份素材、`outputs` 写清会输出什么、`params` 表单 schema，格式见 `tools_registry.py` 顶部注释）→ 接口和网页的上传格自动生成，零路由代码。
+新工具加入方式：`tools/` 放实现 → `tool_defs/` 放一个定义文件（`slots` 写清要准备几份素材、`outputs` 写清会输出什么、`params` 表单 schema（select / number / checkbox / text / color / files 文件挑选，格式见 `tools_registry.py` 顶部注释）→ 重启后接口、网页上传格、toonflow 的「素材工具箱」节点自动出现，零路由代码。定义文件末尾带一个 `selfcheck()`，`python server/tool_defs/<文件>.py` 直接跑。
+
+一条完整的线（每个工具只做一步）：**切帧 → 挑选帧（去掉空白格、排顺序）→ 抠背景 →（裁透明边）→ 帧对齐 → 帧插值**。
+
+AI 调「挑选帧」：文件按顺序上传，`params` 里 `order` 是要留下的文件序号（从 0 数，按留下的顺序排列，重复和越界的忽略）；不传 = 全部按原顺序。例：`-F 'params={"order":[2,0,4],"skip_blank":true}'`

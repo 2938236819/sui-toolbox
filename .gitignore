@@ -1,3 +1,8 @@
 uploads/
 output/
 __pycache__/
+
+# toonflow 插件的编译产物（build/<名字>.umd.js）跟着一起提交：换电脑时直接复制进 toonflow 就能装回，不用重新编译。
+# 下面是不进仓库的：把本仓库当 toonflow 项目打开时生成的测试画布和节点素材
+/assets/
+/插件测试*.json

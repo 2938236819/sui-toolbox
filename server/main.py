@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -22,11 +23,17 @@ app = FastAPI(title="素材工具箱",
               description="游戏素材处理工具集，网页与 AI 共用。统一入口 POST /api/run/<工具id>（multipart: files[] + params JSON）")
 
 
+# 跨页面放行：只允许本机的其它页面（如 toonflow 里装的「素材工具箱」节点）直接调这套接口
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(127\.0\.0\.1|localhost)(:\d+)?",
+                   allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
 @app.get("/api/tools")
 def tools():
-    """工具清单（网页渲染表单 + AI 发现用），含上传格 slots、输出说明 outputs 和参数 schema"""
+    """工具清单（网页渲染表单 + AI 发现用），含上传格 slots、输出说明 outputs、参数 schema 和 anim（输出是否是一串帧）"""
     return {"tools": [
         {**{k: t[k] for k in ("id", "name", "desc", "slots", "outputs", "params")},
+         "anim": t.get("anim"),
          "multi": any(s.get("multi") for s in t["slots"])}  # 旧字段保留：是否有收多张的格子
         for t in REGISTRY
     ]}
@@ -43,7 +50,10 @@ def _make_route(tool: dict):
         from core import save_out
         names = []
         for name, img in results:
-            save_out(jid, name, img=img)
+            if isinstance(img, bytes):  # 工具可以直接给文件内容（比如「挑选帧」原样复制），不必经过图片编解码
+                save_out(jid, name, raw=img)
+            else:
+                save_out(jid, name, img=img)
             names.append(name)
         return {"job": jid, "count": len(names), "files": names, "download": f"/output/{jid}.zip"}
     route.__name__ = f"run_{tool['id'].replace('-', '_')}"
