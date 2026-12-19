@@ -4,5 +4,22 @@
   "displayName": "素材工具箱",
   "author": "",
   "github": "",
-  "configRules": []
+  "configRules": [
+    {
+      "type": "input",
+      "field": "api",
+      "title": "工具箱地址",
+      "value": "http://127.0.0.1:8898",
+      "info": "素材工具箱后端的地址。本机默认 http://127.0.0.1:8898；部署到外网后改成外网地址，所有素材工具箱节点一起生效",
+      "props": {
+        "placeholder": "http://127.0.0.1:8898"
+      },
+      "validate": [
+        {
+          "required": true,
+          "message": "请填写工具箱地址"
+        }
+      ]
+    }
+  ]
 }

@@ -7,7 +7,7 @@
     :download-name="downloadName">
     <div class="sui nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
       <!-- 和工具箱的连接状态 -->
-      <div class="sui__conn" :data-k="conn.kind" :title="conn.text">
+      <div class="sui__conn" :data-k="conn.kind" :title="connTitle">
         <i class="sui__dot" />
         <span class="sui__connText">{{ conn.kind === "ok" ? `工具箱已连接 · ${tools.length} 个工具` : conn.text }}</span>
         <button v-if="conn.kind !== 'ok'" class="sui__link" type="button" @click="connect">重试</button>
@@ -103,7 +103,7 @@ import { validOrder } from "./pick";
  * 工具、上传格、参数都从工具箱接口（/api/tools）读出来——工具箱加了新工具，这里自动出现，不用改插件。
  * 右侧两个出口：「第一张」是普通图片口，能接 toonflow 自己的图片节点；「全部结果」是整串结果的清单文件，给下游的素材工具箱 / 预览节点用。
  */
-const API = "http://127.0.0.1:8898";
+const DEFAULT_API = "http://127.0.0.1:8898"; // 配置里没填（或者这个版本的 toonflow 还不给插件读配置）时的地址
 const DEFAULT_LABEL = "素材工具箱";
 
 type Slot = { id: string; label: string; hint?: string; multi?: boolean; min?: number; optional?: boolean; prefix?: string };
@@ -131,7 +131,7 @@ defineOptions({
   ] satisfies NodeHandle[],
 });
 
-const { id, node, nodeProps, handles, outputs, nodeTools, nodeEvent, files } = useNode({ label: DEFAULT_LABEL });
+const { id, node, nodeProps, handles, outputs, nodeTools, nodeEvent, files, config } = useNode({ label: DEFAULT_LABEL });
 const SOURCES: NodeHandle[] = handles.value.filter(h => h.type === "source").map(h => ({ ...h })); // 上面声明的两个出口，换工具时原样保留
 const { getTargetValues } = useNodeInputs();
 const flow = canvas();
@@ -169,16 +169,42 @@ const message = (error: unknown) => {
   return text.replace(/^\w*Error: /, "");
 };
 
-async function fetchTools(): Promise<boolean> {
+// ---- 工具箱地址：在 toonflow「设置 → 插件 → 素材工具箱 → 配置」里改。所有素材工具箱节点共用这一份，保存后立刻生效 ----
+const api = computed(() => {
+  let text = String(config?.value?.api ?? "").trim() || DEFAULT_API;
+  if (!/^[a-z][a-z\d+.-]*:\/\//i.test(text)) text = `http://${text}`; // 少写了 http:// 也认
+  return text.replace(/\/+$/, "");
+});
+const apiProblem = computed(() => {
   try {
-    const r = await fetch(`${API}/api/tools`, { signal: AbortSignal.timeout(5000) });
+    const url = new URL(api.value);
+    return /^https?:$/.test(url.protocol) && url.hostname ? "" : "地址要以 http:// 或 https:// 开头";
+  } catch {
+    return "这个地址看不懂";
+  }
+});
+const WHERE = "所有素材工具箱节点共用这个地址，在 toonflow 的「设置 → 插件 → 素材工具箱 → 配置」里改";
+// 连不上时浏览器只给一句英文，换成人话
+const reason = (error: unknown) => {
+  const text = String((error as { message?: unknown })?.message ?? error);
+  return /timed? ?out/i.test(text) ? "5 秒内没有应答" : /fetch|network|load failed/i.test(text) ? "那个地址上没有工具箱在运行" : message(error);
+};
+
+async function fetchTools(): Promise<boolean> {
+  if (apiProblem.value) { // 地址本身写错了：不用去连，直接说清楚去哪儿改
+    conn.kind = "error";
+    conn.text = `工具箱地址「${api.value}」${apiProblem.value}。到 设置 → 插件 → 素材工具箱 → 配置 里改`;
+    return false;
+  }
+  try {
+    const r = await fetch(`${api.value}/api/tools`, { signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     tools.value = (await r.json()).tools;
     conn.kind = "ok";
     return true;
   } catch (error) {
     conn.kind = "error";
-    conn.text = `连不上工具箱：${message(error)}。请先打开 sui-toolbox`;
+    conn.text = `连不上工具箱 ${api.value}：${reason(error)}。请先打开 sui-toolbox`;
     return false;
   }
 }
@@ -190,6 +216,8 @@ async function connect() {
   if (tool.value) { applyHandles(); followRename(); }
   else toolId.value = tools.value[0]?.id ?? ""; // 新节点：默认选第一个工具，收尾在下面的 watch 里
 }
+watch(api, () => { void connect(); }); // 在 toonflow 设置里改了地址：这个节点（以及所有素材工具箱节点）马上按新地址重连
+const connTitle = computed(() => (conn.kind === "ok" ? `工具箱地址：${api.value}\n${WHERE}` : conn.text)); // 出错时文字里已经说了去哪儿改
 
 // 工具改过名的记录：节点名还是旧名时，跟着改成现在的名字
 const FORMER_NAMES: Record<string, string[]> = { "sheet-cut": ["切帧抠图"] };
@@ -406,7 +434,7 @@ async function run(): Promise<{ tool: string; count: number; files: string[]; fr
     for (const m of chosen) form.append("files", new File([await m.load()], m.name, { type: m.mimeType }), m.name);
     form.append("params", JSON.stringify(Object.fromEntries(t.params.map(p => [p.id, p.type === "files" ? null : params[p.id]]))));
 
-    const r = await fetch(`${API}/api/run/${t.id}`, { method: "POST", body: form, signal });
+    const r = await fetch(`${api.value}/api/run/${t.id}`, { method: "POST", body: form, signal });
     const data = await r.json().catch(() => ({}));
     if (!r.ok || data.error) throw new Error(String(data.error ?? `工具箱回了个错误（HTTP ${r.status}）`).replace(/^\w*Error: /, ""));
 
@@ -416,7 +444,7 @@ async function run(): Promise<{ tool: string; count: number; files: string[]; fr
     await ws.mkdir(dir).catch((error: unknown) => { if (errCode(error) !== "EEXIST") throw error; });
     const savedFiles: Media[] = [];
     for (const name of data.files as string[]) {
-      const res = await fetch(`${API}/output/${data.job}/${encodeURIComponent(name)}`, { signal });
+      const res = await fetch(`${api.value}/output/${data.job}/${encodeURIComponent(name)}`, { signal });
       if (!res.ok) throw new Error(`取结果失败：${name}（HTTP ${res.status}）`);
       const url = `${dir}/${data.job}_${name}`;
       await ws.write(url, await res.arrayBuffer());
@@ -455,7 +483,7 @@ nodeTools.register({
   description: "返回工具箱连接状态、可用工具、本节点当前的工具/参数/本机选图/结果",
   parameters: z.object({}),
   execute: () => ({
-    api: API,
+    api: api.value, // 现在用的工具箱地址（在 toonflow 设置 → 插件 → 素材工具箱 → 配置 里改）
     connected: conn.kind === "ok",
     error: conn.kind === "error" ? conn.text : "",
     tools: tools.value.map(t => ({ id: t.id, name: t.name, slots: t.slots.map(s => s.id) })),
