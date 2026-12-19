@@ -33,10 +33,11 @@ cd server && python3 main.py
 - **外观**：右上角「外观」换底色 / 主色 / 圆角，点了立刻生效，记在浏览器里（`localStorage` 的 `sui-look`）。加主题或改默认值：`static/css/style.css` 顶部的变量 + `static/js/look.js` 的清单。
 - **动画预览**：工具定义里带 `"anim"` 的（输出是一串帧），结果区左侧直接播放，可调速、放大、分组循环；`{"loop": "参数id"}` = 默认按那个参数分组（切帧按列数，一行一个动作）。
 - **文件挑选**（「挑选帧」）：把文件放进格子后，参数区列出每一张；点一下切换留不留，留着的有顺序号，鼠标移上去用箭头挪动；没留的只是变灰、内容照样看得清；有全留、全不留、倒序、恢复原顺序。一张都不留时「开始处理」会灰掉。
-- **素材库管理**（右上角「素材库管理」，或开 `/admin.html`）：给骨骼动作节点存内容的三样东西，节点打开时来这里读，**加东西不用改插件**。
+- **管理端**（右上角「管理端」，或开 `/admin.html`）：所有要配置的东西都在这一页，**加东西、改设置都不用改插件**。
   - 动作库：复制一个动作，拖滑杆改步幅、速度，边看边调；内置的能改名、调参数，不能删。
   - 零件库：武器、衣服、头饰等零件，每个朝向一张透明底 PNG（点格子选图、拖图、`⌘V`）；左、左下、左上不用画。
   - 骨架模板：只看不改；要新体型时加一份模板。
+  - 工具设置：改每个工具的名称、说明、参数默认值，或把不常用的工具藏起来。保存后工具箱网页和 toonflow 的「素材工具箱」节点都跟着变（它们读的都是 `/api/tools`）；改过的可以「恢复默认」。工具本身是代码里带的，这里只存改过的部分。
   - 做法是「配置驱动」：每类内容在 `server/library.py` 的 `COLLECTIONS` 里有一份字段清单，管理端照清单自动生成列表和表单。加一类内容 = 加一份清单 + 一份默认数据，页面和插件都不用动。
 
 ## toonflow 节点插件
@@ -114,21 +115,24 @@ curl -s -X POST http://127.0.0.1:8898/api/library/save -H 'content-type: applica
 curl -s -X POST http://127.0.0.1:8898/api/library/delete -H 'content-type: application/json' -d '{"collection":"motions","id":"m-1a2b3c"}'
 # 给零件传某个朝向的图（朝向只能是 骨架模板 views 里的：右、右下、下、右上、上）
 curl -s -X POST http://127.0.0.1:8898/api/library/parts/p-1a2b3c/image -F view=右 -F file=@sword.png
+
+# 工具设置（collection = tools）：没写的项保持原样。隐藏 = "hidden": true；恢复默认 = 对它调 /api/library/delete
+curl -s -X POST http://127.0.0.1:8898/api/library/save -H 'content-type: application/json' -d '{"collection":"tools","item":{"id":"sheet-cut","defaults":{"cols":6}}}'
 ```
 
-素材库的自检：`python3 server/library.py`、`node server/test/rig-engine.check.mjs`。
+素材库的自检：`python3 server/library.py`、`node server/test/rig-engine.check.mjs`。骨骼场景能不能直接给 Godot 用：`bash server/test/godot-spike/run.sh`（要装了 Godot 4；不在默认位置用 `GODOT=...` 指路）。
 
 ## 结构
 
 ```
 server/
-├── main.py        # FastAPI 入口：/api/tools、/api/run/<工具id>、静态页
+├── main.py        # FastAPI 入口：/api/tools（已盖上工具设置）、/api/run/<工具id>、静态页
 ├── tool_defs/     # 工具定义（TOOL 元数据 + run 函数，import 即注册）
 ├── tools/         # 工具实现（纯函数，从游戏项目迁移）
-├── library.py     # 素材库：动作库 / 零件库 / 骨架模板的存盘和接口（字段清单 COLLECTIONS 在这里）
-├── data/library/  # 素材库的数据和零件图（wfm 的数据，不进 git；第一次运行按默认内容生成）
-├── test/          # 前端纯逻辑的自检（node server/test/rig-engine.check.mjs）
-└── static/        # 网页前端（原生 HTML/JS，零构建）；admin.html 素材库管理端，js/rig-engine.js 骨骼预览引擎
+├── library.py     # 素材库 + 工具设置：动作库 / 零件库 / 骨架模板 / 工具的存盘和接口（字段清单 COLLECTIONS 在这里）
+├── data/library/  # 素材库的数据、零件图、工具设置（wfm 的数据，不进 git；第一次运行按默认内容生成）
+├── test/          # 自检：前端纯逻辑（node server/test/rig-engine.check.mjs）；godot-spike/ 程序写出的骨骼场景给 Godot 加载播放（bash …/run.sh）
+└── static/        # 网页前端（原生 HTML/JS，零构建）；admin.html 管理端，js/rig-engine.js 骨骼预览引擎
 uploads/           # 上传暂存（按 job 分目录）
 output/            # 处理结果（按 job 分目录）
 toonflow-plugins/  # toonflow 节点插件：suiToolbox 素材工具箱、suiPreview 精灵预览（src/ 源码，build/ 编译好的安装文件）

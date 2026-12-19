@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent / "tools"))  # tool_defs 里 import 具体工具模块用
 from core import job_id, save_uploads, zip_response  # noqa: E402
 from tools_registry import REGISTRY  # noqa: E402
-from library import router as library_router  # noqa: E402  # 素材库：动作库 / 零件库 / 骨架模板
+from library import router as library_router, tools_with_settings  # noqa: E402  # 素材库（动作库 / 零件库 / 骨架模板）+ 工具设置
 import tool_defs  # noqa: F401,E402  # import 触发注册
 
 ROOT = Path(__file__).parent.parent
@@ -33,13 +33,9 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(127\.0\.0\.1|l
 
 @app.get("/api/tools")
 def tools():
-    """工具清单（网页渲染表单 + AI 发现用），含上传格 slots、输出说明 outputs、参数 schema 和 anim（输出是否是一串帧）"""
-    return {"tools": [
-        {**{k: t[k] for k in ("id", "name", "desc", "slots", "outputs", "params")},
-         "anim": t.get("anim"),
-         "multi": any(s.get("multi") for s in t["slots"])}  # 旧字段保留：是否有收多张的格子
-        for t in REGISTRY
-    ]}
+    """工具清单（网页渲染表单 + AI 发现用），含上传格 slots、输出说明 outputs、参数 schema 和 anim（输出是否是一串帧）。
+    已经盖上管理端里改过的工具设置（名称、说明、参数默认值、隐藏）：网页和 toonflow 节点看到的都是这一份。"""
+    return {"tools": tools_with_settings()}
 
 
 def _make_route(tool: dict):

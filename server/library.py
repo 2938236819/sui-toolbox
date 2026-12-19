@@ -1,4 +1,4 @@
-"""素材库：动作库、零件库、骨架模板。网页管理端给人用，toonflow 节点来读同一份数据。
+"""素材库：动作库、零件库、骨架模板，加上工具设置。网页管理端给人用，toonflow 节点来读同一份数据。
 配置驱动：每一类内容在 COLLECTIONS 里写一份字段清单，管理端页面照清单自动生成表单；
 加一类内容 = 加一份清单 + 一份默认数据，不用改页面、不用改插件。
 数据：data/library/<类别>.json（第一次运行按 DEFAULTS 生成）；零件图：data/library/parts/<零件id>/<朝向>.png。
@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -18,6 +19,10 @@ from pathlib import Path
 from fastapi import APIRouter, Body, File, Form, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).parent / "tools"))  # tool_defs 里 import 具体工具模块用
+from tools_registry import REGISTRY  # noqa: E402
+import tool_defs  # noqa: F401,E402  # import 触发注册（工具设置要知道有哪些工具、各有哪些参数）
 
 ROOT = Path(__file__).parent.parent
 DATA = ROOT / "server" / "data" / "library"
@@ -73,20 +78,27 @@ DEFAULTS = {
                 _motion("run", "跑步", "walk", amp=46, lift=78, arm=40, lean=14, dur=0.55),
                 _motion("attack", "攻击", "attack"), _motion("cast", "施法", "cast"), _motion("hurt", "受击", "hurt")],
     "parts": [],
+    "tools": {},  # 工具设置：只存改过的（{工具id: {name, desc, hidden, defaults}}）；工具本身是代码里带的
 }
 
-# ---- 字段清单：管理端照它画列表和表单。type：text 文字 / select 下拉（options 写死，或 from = 从哪拿）/ sliders / images ----
+# ---- 字段清单：管理端照它画列表和表单。type：text 文字（max = 最多几个字）/ select 下拉（options 写死，或 from = 从哪拿）/
+#      sliders 滑杆 / images 每个朝向一张图 / switch 开关 / defaults 工具参数的默认值 ----
 COLLECTIONS = {
-    "motions": {"label": "动作库", "item": "动作", "new": "copy", "fields": [
+    "motions": {"label": "动作库", "item": "动作", "new": "copy", "hint": "拖滑杆，左边马上变；点「保存」后 toonflow 里的节点马上用新参数。", "fields": [
         {"key": "name", "label": "名称", "type": "text"},
         {"key": "base", "label": "动作类型", "type": "select", "options": [[k, v["name"]] for k, v in TEMPLATES.items()]},
         {"key": "params", "type": "sliders", "from": "templates"}]},
-    "parts": {"label": "零件库", "item": "零件", "new": "blank", "fields": [
+    "parts": {"label": "零件库", "item": "零件", "new": "blank", "hint": "节点里的「武器、衣服、头饰」下拉就是从这里来的。点「加一件」，再把 toonflow 里生成的零件图放进格子。", "fields": [
         {"key": "name", "label": "名称", "type": "text"},
         {"key": "slot", "label": "零件位", "type": "select", "from": "rig.slots"},
         {"key": "images", "label": "零件图", "type": "images", "from": "rig.views"}]},
-    "rigs": {"label": "骨架模板", "item": "骨架", "readonly": True,
+    "rigs": {"label": "骨架模板", "item": "骨架", "readonly": True, "hint": "一般不用改。要加新体型（四足、飞行）时由 AI 加一份模板，加完出现在这里。",
              "fields": [{"key": "name", "label": "名称", "type": "text"}]},
+    "tools": {"label": "工具设置", "item": "工具", "new": None, "hint": "改名称、说明、参数默认值，或把不常用的工具藏起来。保存后工具箱网页和 toonflow 节点都跟着变，不用改插件。", "fields": [
+        {"key": "name", "label": "名称", "type": "text"},
+        {"key": "desc", "label": "说明", "type": "text", "max": 200},
+        {"key": "hidden", "label": "在工具箱里隐藏这个工具", "type": "switch"},
+        {"key": "defaults", "label": "参数默认值", "type": "defaults"}]},
 }
 # ---- 存盘：整份读、整份写；先写临时文件再改名，中途断电也不会留下半个文件 ----
 def _load(kind):
@@ -112,13 +124,13 @@ def _views(pid):  # 这个零件已经有哪些朝向的图（以硬盘为准）
 
 
 def library():
-    """整份素材库：字段清单 + 动作类型 + 骨架模板 + 三类内容。管理端和 toonflow 节点都读这一个接口。"""
+    """整份素材库：字段清单 + 动作类型 + 骨架模板 + 各类内容。管理端和 toonflow 节点都读这一个接口。"""
     rig = _load("rigs")[0]
     templates = {k: {"name": v["name"], "fields": v["fields"] + [dict(DUR, default=v["dur"])]} for k, v in TEMPLATES.items()}
     return {"collections": COLLECTIONS, "templates": templates, "rig": rig,
             "items": {"motions": _load("motions"),
                       "parts": [{**p, "views": _views(p["id"])} for p in _load("parts")],
-                      "rigs": [rig]}}
+                      "rigs": [rig], "tools": tool_views()}}
 
 
 def _params(base, got):
@@ -145,6 +157,10 @@ def save_item(kind, item):
     """新增或修改一项。带已有编号 = 修改；不带（或编号不存在）= 新增。返回存下来的那一项。"""
     if kind not in COLLECTIONS or COLLECTIONS[kind].get("readonly") or not isinstance(item, dict):
         raise Bad("这一类不能改")
+    return _save_tool(item) if kind == "tools" else _save_content(kind, item)
+
+
+def _save_content(kind, item):
     with LOCK:
         items = _load(kind)
         cur = next((x for x in items if x["id"] == item.get("id")), None)
@@ -172,6 +188,14 @@ def save_item(kind, item):
 def delete_item(kind, iid):
     if kind not in COLLECTIONS or COLLECTIONS[kind].get("readonly"):
         raise Bad("这一类不能删")
+    if kind == "tools":  # 工具的「恢复默认」= 去掉这个工具的修改
+        with LOCK:
+            ovs = _load("tools")
+            if iid not in ovs:
+                raise Bad("这个工具没有改过")
+            del ovs[iid]
+            _dump("tools", ovs)
+        return
     with LOCK:
         items = _load(kind)
         cur = next((x for x in items if x["id"] == iid), None)
@@ -182,6 +206,84 @@ def delete_item(kind, iid):
         _dump(kind, [x for x in items if x["id"] != iid])
         if kind == "parts":
             shutil.rmtree(DATA / "parts" / iid, ignore_errors=True)
+
+
+# ---- 工具设置：工具是代码里带的（tool_defs/），这里只管被改过的部分 ----
+VIEW_KEYS = ("id", "label", "type", "min", "max", "step", "options")  # 管理端画「默认值」控件要知道的参数信息
+
+
+def _effective(t, ov):
+    """工具定义盖上修改后的名称、说明、参数默认值。"""
+    return (ov.get("name", t["name"]), ov.get("desc", t["desc"]),
+            [{**p, "default": ov.get("defaults", {}).get(p["id"], p.get("default"))} for p in t["params"]])
+
+
+def tool_views():  # 管理端看到的工具
+    ovs, out = _load("tools"), []
+    for t in REGISTRY:
+        ov = ovs.get(t["id"], {})
+        name, desc, params = _effective(t, ov)
+        out.append({"id": t["id"], "builtin": True, "overridden": bool(ov), "hidden": bool(ov.get("hidden")), "name": name, "desc": desc,
+                    "params": [{**{k: p[k] for k in VIEW_KEYS if k in p}, "default": p["default"]} for p in params]})
+    return out
+
+
+def tools_with_settings():
+    """/api/tools 用：代码里的工具定义盖上管理端改过的设置，隐藏的不返回。网页和 toonflow 节点看到的都是这一份。"""
+    ovs, out = _load("tools"), []
+    for t in REGISTRY:
+        ov = ovs.get(t["id"], {})
+        if ov.get("hidden"):
+            continue
+        name, desc, params = _effective(t, ov)
+        out.append({"id": t["id"], "name": name, "desc": desc, "slots": t["slots"], "outputs": t["outputs"], "params": params,
+                    "anim": t.get("anim"), "multi": any(s.get("multi") for s in t["slots"])})
+    return out
+
+
+def _default_ok(p, v):
+    """工具参数的默认值合不合这个参数自己的规矩（范围、选项）。返回 False = 这一种参数的默认值不在这里改。"""
+    kind = p["type"]
+    if kind == "number":
+        lo, hi = p.get("min", -math.inf), p.get("max", math.inf)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+            raise Bad(f"「{p['label']}」要填 {lo:g} 到 {hi:g} 之间的数" if math.isfinite(lo) and math.isfinite(hi) else f"「{p['label']}」填的不对")
+    elif kind == "select":
+        if v not in [o[0] for o in p["options"]]:
+            raise Bad(f"「{p['label']}」没有这个选项")
+    elif kind == "checkbox":
+        if not isinstance(v, bool):
+            raise Bad(f"「{p['label']}」只能是要或不要")
+    elif kind == "text":
+        if not isinstance(v, str) or len(v) > 200:
+            raise Bad(f"「{p['label']}」最多 200 个字")
+    else:
+        return False  # 取色、文件挑选
+    return True
+
+
+def _save_tool(item):
+    t = next((x for x in REGISTRY if x["id"] == item.get("id")), None)
+    if not t:
+        raise Bad("没有这个工具（工具是代码里带的，不能在这里新增）")
+    cur = _load("tools").get(t["id"], {})
+    name, desc = str(item.get("name", cur.get("name", t["name"]))).strip(), str(item.get("desc", cur.get("desc", t["desc"]))).strip()
+    hidden = item.get("hidden", cur.get("hidden", False))  # 没写的项保持原样（管理端总是全给；AI 调接口可以只给要改的）
+    if not 1 <= len(name) <= 30:
+        raise Bad("名称要 1 到 30 个字")
+    if len(desc) > 200:
+        raise Bad("说明最多 200 个字")
+    if not isinstance(hidden, bool):
+        raise Bad("「隐藏」只能是要或不要")
+    got = item.get("defaults") or {}
+    if not isinstance(got, dict):
+        raise Bad("参数默认值的格式不对")
+    defaults = {p["id"]: got[p["id"]] for p in t["params"] if p["id"] in got and _default_ok(p, got[p["id"]])}
+    with LOCK:
+        ovs = _load("tools")
+        ovs[t["id"]] = {"name": name, "desc": desc, "hidden": hidden, **({"defaults": defaults} if defaults else {})}
+        _dump("tools", ovs)
+    return next(x for x in tool_views() if x["id"] == t["id"])
 
 
 def save_image(pid, view, data):
@@ -308,6 +410,41 @@ def selfcheck():
     save_image(p["id"], "右", buf.getvalue())
     delete_item("parts", p["id"])
     assert not (DATA / "parts" / p["id"]).exists()
+
+    # 工具设置：改名称和参数默认值 → /api/tools 跟着变；隐藏的不出现在 /api/tools；恢复默认 = 回到代码里的
+    def default_of(tool, pid):
+        return next(q for q in tool["params"] if q["id"] == pid)["default"]
+
+    cut = next(x for x in REGISTRY if x["id"] == "sheet-cut")
+    assert len(tool_views()) == len(REGISTRY) and not any(x["overridden"] for x in tool_views())
+    t = save_item("tools", {"id": "sheet-cut", "name": "切帧（改）", "desc": "d", "hidden": False, "defaults": {"cols": 5, "out_prefix": "f", "order": "x"}})
+    served = next(x for x in tools_with_settings() if x["id"] == "sheet-cut")
+    assert t["overridden"] and t["name"] == served["name"] == "切帧（改）"
+    assert [q["id"] for q in served["params"]] == [q["id"] for q in cut["params"]]  # 参数清单原样，只换了默认值
+    assert default_of(served, "cols") == 5 and default_of(served, "rows") == 5 and default_of(served, "out_prefix") == "f"
+    assert "order" not in _load("tools")["sheet-cut"].get("defaults", {})  # 文件挑选的默认值不在这里改：忽略
+    for bad in [{"id": "nope", "name": "x"}, {"id": "sheet-cut", "name": "x", "defaults": {"cols": 999}},
+                {"id": "align-frames", "name": "x", "defaults": {"anchor": "nope"}}, {"id": "sheet-cut", "name": ""},
+                {"id": "sheet-cut", "name": "x", "hidden": "yes"}, {"id": "sheet-cut", "name": "x", "defaults": {"cols": True}}]:
+        try:
+            save_item("tools", bad)
+            raise SystemExit(f"应该拒绝: {bad}")
+        except Bad:
+            pass
+    save_item("tools", {"id": "trim-alpha", "name": "裁透明边", "hidden": True})
+    assert [x["id"] for x in tools_with_settings()] == [x["id"] for x in REGISTRY if x["id"] != "trim-alpha"]
+    delete_item("tools", "trim-alpha")
+    assert len(tools_with_settings()) == len(REGISTRY) and not next(x for x in tool_views() if x["id"] == "trim-alpha")["overridden"]
+    delete_item("tools", "sheet-cut")
+    assert default_of(next(x for x in tools_with_settings() if x["id"] == "sheet-cut"), "cols") == default_of(cut, "cols")
+    part = save_item("tools", {"id": "sheet-cut", "defaults": {"cols": 4}})  # 只给要改的：名称、说明保持原样
+    assert part["name"] == cut["name"] and part["desc"] == cut["desc"] and not part["hidden"] and default_of(part, "cols") == 4
+    delete_item("tools", "sheet-cut")
+    try:
+        delete_item("tools", "sheet-cut")  # 没改过的工具没有「默认」可恢复
+        raise SystemExit("没改过的工具不应该能恢复默认")
+    except Bad:
+        pass
     print("素材库自检通过")
 
 

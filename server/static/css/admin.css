@@ -48,6 +48,7 @@
 .cbopt:hover { border-color: var(--line-3); color: var(--text); }
 .cbopt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-2); font-weight: 600; }
 .form { display: flex; flex-direction: column; gap: 16px; }
+.defaults { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 16px; margin-top: 10px; } /* 工具参数的默认值：一格一个参数，窄了自动换行 */
 .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--panel-2); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .btn:hover:not(:disabled) { border-color: var(--line-3); background: var(--panel-3); }
