@@ -31,6 +31,15 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(127\.0\.0\.1|l
                    allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
+@app.middleware("http")
+async def always_ask_before_caching(request, call_next):
+    """网页脚本和样式改得勤：让浏览器每次都先问一句「变没变」，免得改了代码、刷新了页面还是旧的（没变时只回「没变」，不重新下载）。"""
+    response = await call_next(request)
+    if request.url.path in ("/", "/index.html", "/admin.html") or request.url.path.endswith((".js", ".css")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/api/tools")
 def tools():
     """工具清单（网页渲染表单 + AI 发现用），含上传格 slots、输出说明 outputs、参数 schema 和 anim（输出是否是一串帧）。

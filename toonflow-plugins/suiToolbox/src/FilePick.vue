@@ -16,6 +16,7 @@
       v-if="items.length"
       ref="gridEl"
       class="fpk__grid nowheel"
+      :style="cols ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined"
       @pointermove="track"
       @pointerleave="hover = null"
       @scroll="hover = null"
@@ -73,7 +74,7 @@ import type { Order } from "./pick";
 import PickImg from "./PickImg.vue";
 
 // 文件挑选（工具里 type = files 的参数）：从上一步的文件里挑出要留的、排好顺序。值 = 留下的序号列表；没设置 = 全部按原顺序
-const props = defineProps<{ modelValue?: Order; items: NodeMediaValue[]; label?: string; hint?: string }>();
+const props = defineProps<{ modelValue?: Order; items: NodeMediaValue[]; cols?: number; label?: string; hint?: string }>(); // cols = 照上一步精灵图的列数排格子（编号就和格子一一对应）；不给 = 有多宽排多少
 const emit = defineEmits<{ "update:modelValue": [value: number[] | null] }>();
 
 const kept = computed(() => validOrder(props.modelValue, props.items.length)); // 留下的序号，按排好的顺序

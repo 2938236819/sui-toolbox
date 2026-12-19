@@ -43,7 +43,7 @@
 
           <!-- 参数表单：按工具箱给的 schema 自动生成；type = files 的参数是「文件挑选」，独占一块 -->
           <template v-for="p in tool.params" :key="p.id">
-          <div v-if="p.type === 'files'" class="sui__pick nodrag"><FilePick v-model="params[p.id]" :items="inputList" :label="p.label" :hint="p.hint" /></div>
+          <div v-if="p.type === 'files'" class="sui__pick nodrag"><FilePick v-model="params[p.id]" :items="inputList" :cols="pickCols" :label="p.label" :hint="p.hint" /></div>
           <div v-else class="sui__row" :title="p.hint || p.label">
             <span class="sui__label">{{ p.label }}</span>
             <el-select v-if="p.type === 'select'" v-model="params[p.id]" size="small" class="sui__ctl nodrag">
@@ -76,8 +76,12 @@
 
           <template v-if="results.length">
             <div class="sui__meta">{{ results.length }} 张结果{{ seconds ? ` · 用了 ${seconds} 秒` : "" }}</div>
-            <div class="sui__thumbs nodrag">
-              <Thumb v-for="m in results" :key="m.url" :media="m" :name="m.name" />
+            <!-- 切帧的结果按精灵图的列数排、每张标格子编号：和 toonflow「分格切图」的预览一样，第 1 列就是 1、6、11、16 -->
+            <div class="sui__thumbs nodrag" :class="{ 'sui__thumbs--sheet': sheetCols }" :style="sheetCols ? { gridTemplateColumns: `repeat(${sheetCols}, minmax(0, 1fr))` } : undefined">
+              <div v-for="(m, i) in results" :key="m.url" class="sui__cell">
+                <Thumb :media="m" :name="m.name" :fill="!!sheetCols" />
+                <span v-if="sheetCols" class="sui__no">{{ i + 1 }}</span>
+              </div>
             </div>
           </template>
         </template>
@@ -115,8 +119,8 @@ type Param = {
 type Tool = { id: string; name: string; desc: string; slots: Slot[]; params: Param[] };
 type Media = { url: string; mimeType: string; name?: string };
 type Input = { name: string; mimeType: string; load: () => Promise<Blob> };
-type Manifest = { kind: string; tool: string; items: Media[] };
-type Saved = { tool: string; params: Record<string, unknown>; picked: Record<string, Media[]>; results: Media[]; seconds: number };
+type Manifest = { kind: string; tool: string; items: Media[]; cols?: number };
+type Saved = { tool: string; params: Record<string, unknown>; picked: Record<string, Media[]>; results: Media[]; seconds: number; cols?: number };
 
 // 上游可以是图片节点的图，也可以是另一个素材工具箱节点的「全部结果」
 const ANY_IN: NodeHandle["dataType"] = ["IMAGE", "FILE"];
@@ -151,9 +155,10 @@ const params = reactive<Record<string, unknown>>({ ...(saved?.params ?? {}) });
 const picked = reactive<Record<string, Media[]>>(JSON.parse(JSON.stringify(saved?.picked ?? {})));
 const results = ref<Media[]>(saved?.results ?? []);
 const seconds = ref(saved?.seconds ?? 0);
-watch([toolId, params, picked, results, seconds], () => {
+const resultCols = ref(saved?.cols ?? 0); // 这一轮结果按几列排（= 精灵图的列数，只有切帧有）；0 = 不按格子排
+watch([toolId, params, picked, results, seconds, resultCols], () => {
   (node.data as { sui?: Saved }).sui = JSON.parse(
-    JSON.stringify({ tool: toolId.value, params, picked, results: results.value, seconds: seconds.value }),
+    JSON.stringify({ tool: toolId.value, params, picked, results: results.value, seconds: seconds.value, cols: resultCols.value }),
   );
 }, { deep: true });
 
@@ -290,10 +295,11 @@ function clearResults() {
   seconds.value = 0;
   outputs.value.out = undefined;
   outputs.value.frames = undefined;
+  resultCols.value = 0;
 }
 
 // ---- 这个节点的全部输入文件（「文件挑选」要列出来让人勾）：上游的图、上游「全部结果」清单里的文件、本机选的图，按格子和连线的顺序 ----
-type ManifestCache = { items: Media[]; error?: string };
+type ManifestCache = { items: Media[]; cols?: number; error?: string };
 const manifests = reactive<Record<string, ManifestCache>>({}); // 清单文件地址 → 里面的文件（上游换了清单，地址变了会自动重读）
 const fileUpstreams = computed(() => {
   const out: { url: string; label: string }[] = [];
@@ -312,7 +318,7 @@ async function loadManifests() {
     try {
       const manifest = await ws.readJson<Manifest>(url);
       if (manifest.kind !== "sui/frames") throw new Error(`「${label}」接的不是素材工具箱的结果清单`);
-      manifests[url] = { items: manifest.items };
+      manifests[url] = { items: manifest.items, cols: manifest.cols };
     } catch (error) {
       manifests[url] = { items: [], error: message(error) };
     }
@@ -330,6 +336,16 @@ function walkSlots(visit: (m: Media, sl: Slot) => void, expand: (m: Media, sl: S
     for (const m of picked[sl.id] ?? []) visit(m, sl);
   }
 }
+// 结果缩略图按几列排：列数太多时每格太小，不如不排
+const sheetCols = computed(() => (resultCols.value >= 1 && resultCols.value <= 12 ? resultCols.value : 0));
+// 挑帧的格子按几列排：上一步是切帧（结果清单里记着列数），而且这里的文件全部来自这种清单时，才照精灵图的列数排
+const pickCols = computed(() => {
+  const ups = fileUpstreams.value;
+  const cs = new Set(ups.map(f => manifests[f.url]?.cols).filter(Boolean));
+  if (!ups.length || cs.size !== 1) return 0;
+  const onlyLists = (tool.value?.slots ?? []).every(sl => !picked[sl.id]?.length && upstream(sl.id).every(u => u.dataType === "FILE"));
+  return onlyLists ? Number([...cs][0]) : 0;
+});
 const inputList = computed(() => {
   const out: Media[] = [];
   walkSlots((m, sl) => out.push({ url: m.url, mimeType: m.mimeType, name: m.name ?? base(m.url) }), (m) => manifests[m.url]?.items ?? []);
@@ -457,8 +473,10 @@ async function run(): Promise<{ tool: string; count: number; files: string[]; fr
       await ws.write(url, await res.arrayBuffer());
       savedFiles.push({ url, mimeType: mimeOf(name), name });
     }
+    // 切帧的结果带着「几列」：下游挑帧的格子照这个列数排，编号就和精灵图的格子一一对应
+    resultCols.value = t.id === "sheet-cut" ? Math.round(Number(params.cols)) || 0 : 0;
     const framesUrl = `${dir}/${data.job}_frames.json`;
-    await ws.write(framesUrl, JSON.stringify({ kind: "sui/frames", tool: t.id, job: data.job, items: savedFiles }));
+    await ws.write(framesUrl, JSON.stringify({ kind: "sui/frames", tool: t.id, job: data.job, items: savedFiles, cols: resultCols.value || undefined }));
 
     results.value = savedFiles;
     seconds.value = Math.round((performance.now() - started) / 100) / 10;
@@ -653,6 +671,30 @@ onMounted(connect);
 }
 .sui__run {
   width: 100%;
+}
+/* 切帧的结果按精灵图的列数排成格子，每张左上角是格子编号 */
+.sui__thumbs--sheet {
+  display: grid;
+  gap: 3px;
+  max-height: 280px;
+}
+.sui__cell {
+  position: relative;
+  min-width: 0;
+}
+.sui__no {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--el-mask-color);
+  color: var(--el-color-primary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 .sui__meta {
   color: var(--el-text-color-secondary);

@@ -362,6 +362,9 @@ a { color: inherit; }
 .result__out b { color: var(--accent-2); font-weight: 600; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; max-height: 62vh; overflow: auto; padding: 2px; }
 .gallery--one { grid-template-columns: minmax(240px, 360px); }
+/* 切帧的结果：照精灵图的列数排成格子、带格子编号（和 toonflow 分格切图的预览一样，第 1 列就是 1、6、11、16） */
+.gallery.gallery--sheet { grid-template-columns: repeat(var(--sheet-cols, 5), minmax(84px, 1fr)); }
+.shot__no { position: absolute; top: 6px; left: 6px; z-index: 1; padding: 0 7px; border-radius: 999px; background: var(--veil); color: var(--accent-2); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .shot {
   position: relative; display: flex; flex-direction: column; overflow: hidden; color: var(--text); text-decoration: none;
   background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--r-md);

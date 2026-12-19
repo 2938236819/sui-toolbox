@@ -107,8 +107,10 @@ $("#go").onclick = async () => {
     if (tool === cur) { // 跑的过程中切走了工具，结果就不再往新工具的页面上贴
       const secs = (performance.now() - t0) / 1000;
       // anim = 输出是一串帧、要在结果区播放；loop = 几帧一组（工具声明的那个参数，如切帧的列数）
+      // sheet = 结果照精灵图排成几列、带格子编号（只有切帧）
       last = { job: r.job, files: r.files, seconds: secs >= 0.1 ? secs.toFixed(1) : "", anim: !!tool.anim,
-               loop: tool.anim?.loop ? Math.round(Number(params[tool.anim.loop])) || 0 : 0 }; // 太快就不显示用时
+               loop: tool.anim?.loop ? Math.round(Number(params[tool.anim.loop])) || 0 : 0, // 太快就不显示用时
+               sheet: tool.id === "sheet-cut" ? Math.round(Number(params.cols)) || 0 : 0 };
       renderResult({ state: "done", ...last });
       $("#result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
     }

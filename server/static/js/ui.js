@@ -416,7 +416,8 @@ export function renderRunHint({ missing = [], ignored = 0, full, note } = {}) {
 
 /* ---- 结果区：常驻。空态说明会输出什么；跑完换成缩略图墙 ---- */
 // anim = 这个工具的输出是一串帧（工具定义里的 anim）；loop = 默认几帧一组循环（如切帧按列数）
-export function renderResult({ state, outputs = "", job, files = [], seconds, anim = false, loop = 0 }) {
+// sheet = 结果照精灵图排成几列（切帧的列数），每张标格子编号；0 = 不按格子排
+export function renderResult({ state, outputs = "", job, files = [], seconds, anim = false, loop = 0, sheet = 0 }) {
   const done = state === "done", busy = state === "busy";
   const card = $("#result");
   const play = done && anim && files.length > 1; // 结果是一串帧：左侧直接播放（player.js）
@@ -436,9 +437,12 @@ export function renderResult({ state, outputs = "", job, files = [], seconds, an
 
   $("#zip-link").href = `/output/${job}.zip`;
   const g = $("#gallery");
-  g.className = "gallery" + (files.length === 1 ? " gallery--one" : "");
-  g.innerHTML = files.map((f) => `
+  g.className = "gallery" + (files.length === 1 ? " gallery--one" : "") + (sheet ? " gallery--sheet" : "");
+  g.style.setProperty("--sheet-cols", sheet || 0);
+  // 切帧的结果照精灵图的列数排、带格子编号：和 toonflow「分格切图」的预览一样，第 1 列就是 1、6、11、16
+  g.innerHTML = files.map((f, i) => `
     <a class="shot" href="/output/${job}/${encodeURIComponent(f)}" download="${esc(f)}" title="点击下载">
+      ${sheet ? `<span class="shot__no">${i + 1}</span>` : ""}
       <span class="shot__img checker"><img src="/output/${job}/${encodeURIComponent(f)}" alt="" loading="lazy"></span>
       <span class="shot__meta"><span class="shot__name">${esc(f)}</span><span class="shot__dim"></span></span>
       <span class="shot__dl">${svg("i-download")}</span>

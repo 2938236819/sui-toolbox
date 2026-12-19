@@ -1,5 +1,5 @@
 <template>
-  <div class="suiThumb" :title="name || media.url">
+  <div class="suiThumb" :class="{ 'suiThumb--fill': fill }" :title="name || media.url">
     <img v-if="src" :src="src" alt="" draggable="false" />
     <span v-else class="suiThumb__ph" />
     <button
@@ -22,7 +22,7 @@ import { IconX } from "@tabler/icons-vue";
 import { useNodeFiles, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 
 // 一张结果的缩略图：图片地址是工作区相对路径，要用宿主的 useFileUrl 换成能显示的地址
-const props = defineProps<{ media: NodeMediaValue; name?: string; removable?: boolean }>();
+const props = defineProps<{ media: NodeMediaValue; name?: string; removable?: boolean; fill?: boolean }>(); // fill = 撑满外面的格子（按精灵图列数排的时候用）
 defineEmits<{ remove: [] }>();
 const { useFileUrl } = useNodeFiles();
 const src = useFileUrl(() => props.media, () => {});
@@ -42,6 +42,11 @@ const src = useFileUrl(() => props.media, () => {});
     linear-gradient(45deg, var(--el-fill-color) 25%, transparent 25%, transparent 75%, var(--el-fill-color) 75%);
   background-position: 0 0, 5px 5px;
   background-size: 10px 10px;
+}
+.suiThumb--fill {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
 }
 .suiThumb img {
   display: block;
