@@ -5,18 +5,19 @@
     :processing="processing"
     :download-url="downloadUrl"
     :download-name="downloadName">
-    <div class="sui nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
+    <div class="sui nopan nowheel" @dblclick.stop @keydown.stop>
+      <!-- 正文（文字、空白处）可以拖着挪节点，和 toonflow 自带的节点一样；带 nodrag 的是控件，点它们不拖 -->
       <!-- 和工具箱的连接状态 -->
       <div class="sui__conn" :data-k="conn.kind" :title="connTitle">
         <i class="sui__dot" />
         <span class="sui__connText">{{ conn.kind === "ok" ? `工具箱已连接 · ${tools.length} 个工具` : conn.text }}</span>
-        <button v-if="conn.kind !== 'ok'" class="sui__link" type="button" @click="connect">重试</button>
+        <button v-if="conn.kind !== 'ok'" class="sui__link nodrag" type="button" @click="connect">重试</button>
       </div>
 
       <template v-if="tools.length">
         <div class="sui__row">
           <span class="sui__label">工具</span>
-          <el-select v-model="toolId" size="small" class="sui__ctl" placeholder="选一个工具" @visible-change="(open) => open && refreshTools()">
+          <el-select v-model="toolId" size="small" class="sui__ctl nodrag" placeholder="选一个工具" @visible-change="(open) => open && refreshTools()">
             <el-option v-for="t in tools" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </div>
@@ -27,9 +28,9 @@
             <div class="sui__slotHead">
               <span class="sui__label" :title="s.hint || s.label">{{ s.label }}</span>
               <span class="sui__count" :class="{ 'is-warn': counts[s.id].warn }">{{ counts[s.id].text }}</span>
-              <el-button class="sui__add" size="small" text :icon="IconPlus" title="从本机选图" aria-label="从本机选图" @click="pickFiles(s.id)" />
+              <el-button class="sui__add nodrag" size="small" text :icon="IconPlus" title="从本机选图" aria-label="从本机选图" @click="pickFiles(s.id)" />
             </div>
-            <div v-if="picked[s.id]?.length" class="sui__thumbs">
+            <div v-if="picked[s.id]?.length" class="sui__thumbs nodrag">
               <Thumb
                 v-for="(m, i) in picked[s.id]"
                 :key="m.url"
@@ -42,40 +43,40 @@
 
           <!-- 参数表单：按工具箱给的 schema 自动生成；type = files 的参数是「文件挑选」，独占一块 -->
           <template v-for="p in tool.params" :key="p.id">
-          <FilePick v-if="p.type === 'files'" v-model="params[p.id]" :items="inputList" :label="p.label" :hint="p.hint" />
+          <div v-if="p.type === 'files'" class="sui__pick nodrag"><FilePick v-model="params[p.id]" :items="inputList" :label="p.label" :hint="p.hint" /></div>
           <div v-else class="sui__row" :title="p.hint || p.label">
             <span class="sui__label">{{ p.label }}</span>
-            <el-select v-if="p.type === 'select'" v-model="params[p.id]" size="small" class="sui__ctl">
+            <el-select v-if="p.type === 'select'" v-model="params[p.id]" size="small" class="sui__ctl nodrag">
               <el-option v-for="[v, l] in p.options" :key="v" :label="l" :value="v" />
             </el-select>
             <el-input-number
               v-else-if="p.type === 'number'"
               v-model="params[p.id]"
               size="small"
-              class="sui__ctl"
+              class="sui__ctl nodrag"
               :min="p.min"
               :max="p.max"
               :step="p.step || 1"
               controls-position="right" />
-            <div v-else-if="p.type === 'checkbox'" class="sui__ctl sui__check">
+            <div v-else-if="p.type === 'checkbox'" class="sui__ctl sui__check nodrag">
               <el-switch v-model="params[p.id]" size="small" />
             </div>
             <el-input
               v-else
               v-model="params[p.id]"
               size="small"
-              class="sui__ctl"
+              class="sui__ctl nodrag"
               :placeholder="p.type === 'color' ? p.auto || '自动' : p.placeholder || ''" />
           </div>
           </template>
 
-          <el-button class="sui__run" type="primary" size="small" :loading="running" :disabled="!!need" @click="run().catch(() => {})">
+          <el-button class="sui__run nodrag" type="primary" size="small" :loading="running" :disabled="!!need" @click="run().catch(() => {})">
             {{ need || "运行" }}
           </el-button>
 
           <template v-if="results.length">
             <div class="sui__meta">{{ results.length }} 张结果{{ seconds ? ` · 用了 ${seconds} 秒` : "" }}</div>
-            <div class="sui__thumbs">
+            <div class="sui__thumbs nodrag">
               <Thumb v-for="m in results" :key="m.url" :media="m" :name="m.name" />
             </div>
           </template>
@@ -88,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { ElButton, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect, ElSwitch } from "element-plus";
 import { IconPlus, IconTool } from "@tabler/icons-vue";
 import { nodeSkeleton, useNode, useNodeInputs, z } from "@toonflow/nodes-scaffold/runtime";
@@ -247,7 +248,7 @@ const defaultValue = (p: Param) => p.type === "files" ? null // 文件挑选：�
   : p.type === "select" ? p.default ?? p.options?.[0]?.[0]
   : p.type === "number" ? p.default ?? p.min ?? 1
   : p.default ?? "";
-let applied = "";
+let applied = saved?.tool ?? ""; // 记住「上一次应用的是哪个工具」：重新打开画布后第一次换工具，节点名才知道该不该跟着改
 function setTool(next: string) {
   const prevName = applied ? tools.value.find(t => t.id === applied)?.name : "";
   applied = next;
@@ -265,17 +266,23 @@ watch(toolId, () => { if (applied !== toolId.value) setTool(toolId.value); });
 
 function applyHandles() {
   const slots = tool.value?.slots ?? [];
-  handles.value = [...slots.map(s => ({ id: s.id, type: "target" as const, dataType: ANY_IN, label: s.label })), ...SOURCES];
-  // 从「拖线松手 → 添加节点」建出来的节点，线一开始接在默认入口 in 上；选好工具后挪到第一个上传格
-  const first = slots[0];
-  if (!first || !flow) return;
-  const mine = flow.getEdges.value.filter(e => e.target === id);
-  let taken = mine.some(e => e.targetHandle === first.id); // 第一个上传格是单张格子时只能接一条：已经被占了就不挪
-  for (const e of mine) {
-    if (e.targetHandle !== "in") continue;
-    if (first.multi || !taken) e.targetHandle = first.id;
-    taken = true;
+  const next: NodeHandle[] = [...slots.map(s => ({ id: s.id, type: "target" as const, dataType: ANY_IN, label: s.label })), ...SOURCES];
+  // 先挪线、再换入口：入口一消失，toonflow 就会把接在它上面的线删掉。
+  // 新工具里还有原来的入口就不动；没有了（或者还接在默认入口 in 上）就挪到第一个还有空位的入口
+  if (flow && slots.length) {
+    const ids = new Set(slots.map(s => s.id)); // 只看入口：出口里也有叫 frames 的，不能混进来
+    const mine = flow.getEdges.value.filter(e => e.target === id);
+    const used = new Map<string, number>();
+    for (const e of mine) if (ids.has(e.targetHandle ?? "")) used.set(e.targetHandle!, (used.get(e.targetHandle!) ?? 0) + 1);
+    for (const e of mine) {
+      if (ids.has(e.targetHandle ?? "")) continue;
+      const to = slots.find(s => s.multi || (used.get(s.id) ?? 0) < 1) ?? slots[0];
+      e.targetHandle = to.id;
+      used.set(to.id, (used.get(to.id) ?? 0) + 1);
+    }
   }
+  handles.value = next;
+  nextTick(() => flow?.updateNodeInternals?.([id])); // 入口位置变了，让画布重新量一遍（节点大小没变时它不会自己量）
 }
 
 function clearResults() {
