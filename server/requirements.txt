@@ -1,0 +1,8 @@
+# 素材工具箱后端的依赖。版本钉死在和 wfm 机器上实测能用的那一套（Python 3.10），换电脑、放进 Docker 都装同一份。
+fastapi==0.136.3
+uvicorn==0.48.0
+python-multipart==0.0.32   # 接口收上传文件（files[]）要它
+pillow==12.2.0
+numpy==2.2.6
+scipy==1.15.3
+opencv-python-headless==4.13.0.92   # 帧插值用；headless = 不带窗口系统那套东西的版本，和本机装的 opencv-python 4.13.0.92 同一个 OpenCV

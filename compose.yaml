@@ -1,0 +1,24 @@
+# 素材工具箱后端，用 Docker 跑。不依赖任何 AI 会话：起来之后一直在，Docker 重启、电脑重启后也会自己回来。
+# 在本目录（sui-toolbox/）里：
+#   docker compose up -d --build    启动（第一次会先构建，几分钟）
+#   docker compose logs -f          看日志
+#   docker compose restart          重启
+#   docker compose down             停掉并删掉容器（数据不会丢，见下面 volumes）
+# 改了 server/ 里的代码后：docker compose up -d --build
+services:
+  toolbox:
+    build: ./server
+    image: sui-toolbox:latest
+    container_name: sui-toolbox
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8898:8898"  # 只开在本机，局域网里别的机器连不进来。地址还是 http://127.0.0.1:8898，toonflow 插件里不用改
+    volumes:
+      - ./server/data:/app/server/data  # 素材库：动作、零件图、工具设置
+      - ./output:/app/output            # 处理结果（下载链接在容器重启后还有效）
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8898/api/tools', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

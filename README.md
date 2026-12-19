@@ -6,12 +6,27 @@
 
 ## 启动
 
+**用 Docker（推荐）**：不依赖任何 AI 会话，起来后一直在；电脑重启后 Docker 一开，它自己回来。
+
 ```bash
+docker compose up -d --build     # 启动（第一次会先构建，要几分钟）；在本目录运行
+# 浏览器开 http://127.0.0.1:8898 ；管理端在 /admin.html
+docker compose logs -f           # 看日志
+docker compose down              # 停掉
+```
+
+- 端口只开在本机（`127.0.0.1:8898`），局域网里别的机器连不进来；toonflow 插件里的工具箱地址不用改。
+- 数据不在容器里：素材库在 `server/data/`（动作、零件图、工具设置），处理结果在 `output/`。容器删了重建、电脑重启，数据都还在。
+- 改了 `server/` 里的代码后要重新构建：`docker compose up -d --build`。
+- 前提是 Docker Desktop 开着；在它的设置里设成登录时启动，就彻底不用管了。
+
+**不用 Docker**（临时跑一下）：
+
+```bash
+pip install -r server/requirements.txt
 cd server && python3 main.py
 # 浏览器开 http://127.0.0.1:8898
 ```
-
-依赖：fastapi + uvicorn + Pillow + numpy + scipy（`pip install fastapi uvicorn`）
 
 ## 工具清单
 
@@ -125,7 +140,9 @@ curl -s -X POST http://127.0.0.1:8898/api/library/save -H 'content-type: applica
 ## 结构
 
 ```
+compose.yaml       # 用 Docker 跑后端：docker compose up -d --build（端口、数据挂载、自启都在这里）
 server/
+├── Dockerfile       # 后端镜像；requirements.txt 是依赖清单（版本钉死，换电脑和 Docker 装同一份）
 ├── main.py        # FastAPI 入口：/api/tools（已盖上工具设置）、/api/run/<工具id>、静态页
 ├── tool_defs/     # 工具定义（TOOL 元数据 + run 函数，import 即注册）
 ├── tools/         # 工具实现（纯函数，从游戏项目迁移）
