@@ -70,30 +70,30 @@ export function joints(P, dir) {
     toeN: go(anN, 72 - (P.nThigh - P.nFlex) * 0.5, 2, 5.2), toeF: go(anF, 72 - (P.fThigh - P.fFlex) * 0.5, -2, 5.2) };
 }
 // ---- 画图小工具：一律带 1 像素深色描边 ----
-const PAL = {
+export const PAL = {
   line: "#1b1622", skin: "#f2c9a0", skinD: "#cfa27a", hair: "#2b2633", mouth: "#b5766a",
   pants: "#34466f", pantsD: "#27365a", shoe: "#7a4a2c", shoeD: "#56331e",
   steel: "#e2e8f0", steelHi: "#ffffff", gold: "#cfa24a", grip: "#5d3123",
 };
-const O = { main: "#3fa66a", dark: "#2b7d4d", hem: "#348f5a", trim: "#e8c55a", long: false }; // 青衫
+export const O = { main: "#3fa66a", dark: "#2b7d4d", hem: "#348f5a", trim: "#e8c55a", long: false }; // 青衫
 
-function outline(ctx) { ctx.lineWidth = 1; ctx.strokeStyle = PAL.line; ctx.stroke(); }
-function dot(ctx, x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill(); outline(ctx); }
+export function outline(ctx) { ctx.lineWidth = 1; ctx.strokeStyle = PAL.line; ctx.stroke(); }
+export function dot(ctx, x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill(); outline(ctx); }
 // 在两个关节点之间画一段肢体（两头粗细不同），起点补一个圆盖住接缝
-function seg(ctx, a, b, w0, w1, fill) {
+export function seg(ctx, a, b, w0, w1, fill) {
   const ang = Math.atan2(b.x - a.x, b.y - a.y), len = Math.hypot(b.x - a.x, b.y - a.y);
   ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(-ang);
   ctx.beginPath(); ctx.moveTo(-w0 / 2, 0); ctx.lineTo(w0 / 2, 0); ctx.lineTo(w1 / 2, len); ctx.lineTo(-w1 / 2, len); ctx.closePath();
   ctx.fillStyle = fill; ctx.fill(); outline(ctx); dot(ctx, 0, 0, w0 / 2, fill); ctx.restore();
 }
-function shoe(ctx, an, toe, fill) { // 脚尖冲着镜头时（投影很短）缩成一小块
+export function shoe(ctx, an, toe, fill) { // 脚尖冲着镜头时（投影很短）缩成一小块
   const dx = toe.x - an.x, dy = toe.y - an.y, half = 2.6 + 3.2 * Math.min(1, Math.hypot(dx, dy) / 5.2);
   ctx.save(); ctx.translate(an.x, an.y); ctx.rotate(Math.atan2(dy, dx));
   ctx.beginPath(); ctx.moveTo(-half, -0.6); ctx.lineTo(half, -0.6); ctx.quadraticCurveTo(half + 0.6, -0.3, half + 0.6, 1.2);
   ctx.quadraticCurveTo(half + 0.6, 3, half - 1, 3); ctx.lineTo(-half, 3); ctx.closePath();
   ctx.fillStyle = fill; ctx.fill(); outline(ctx); ctx.restore();
 }
-function sword(ctx, hand, vx, vy) { // vx、vy = 剑尖在屏幕上的朝向；剑图本身按「剑尖朝上」画
+export function sword(ctx, hand, vx, vy) { // vx、vy = 剑尖在屏幕上的朝向；剑图本身按「剑尖朝上」画
   ctx.save(); ctx.translate(hand.x, hand.y); ctx.rotate(Math.atan2(vx, -vy));
   ctx.lineWidth = 1; ctx.strokeStyle = PAL.line; ctx.fillStyle = PAL.grip; ctx.fillRect(-1, -5.2, 2, 5.2); ctx.strokeRect(-1, -5.2, 2, 5.2);
   ctx.fillStyle = PAL.steel; ctx.beginPath(); ctx.moveTo(-1.1, -6.6); ctx.lineTo(1.1, -6.6); ctx.lineTo(1, -21); ctx.lineTo(0, -23.2); ctx.lineTo(-1, -21); ctx.closePath(); ctx.fill(); outline(ctx);
@@ -102,7 +102,7 @@ function sword(ctx, hand, vx, vy) { // vx、vy = 剑尖在屏幕上的朝向；�
   ctx.restore();
 }
 // 头按朝向画：头发先盖住整头，再把「脸」挖出来；五官按它们长在头上的位置算，转到背面自然被挡住
-function head(ctx, J, hx, hy) {
+export function head(ctx, J, hx, hy) {
   const Fx = J.Fx, Fz = J.Fz, as = Math.abs(Fz), rx = 6.5 * (0.84 + 0.16 * as), ry = 6.6;
   const ell = (cx, cy, a, b, fill) => { ctx.beginPath(); ctx.ellipse(cx, cy, a, b, 0, 0, TAU); ctx.fillStyle = fill; ctx.fill(); };
   ell(hx, hy, rx, ry, PAL.skin); outline(ctx);

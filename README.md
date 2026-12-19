@@ -58,7 +58,7 @@ cd server && python3 main.py
 
 ## toonflow 节点插件
 
-`toonflow-plugins/` 里是两个 toonflow 节点插件：`suiToolbox`（素材工具箱）和 `suiPreview`（精灵预览）。
+`toonflow-plugins/` 里是三个 toonflow 节点插件：`suiToolbox`（素材工具箱）、`suiPreview`（精灵预览）和 `suiMotion`（骨骼动作）。
 
 **素材工具箱（`suiToolbox/`）**：在 toonflow 画布上拖出「素材工具箱」节点，选工具、调参数、点运行，节点直接调本机工具箱接口（`http://127.0.0.1:8898`），结果存回 toonflow 项目。工具清单、上传格、参数表单都来自 `/api/tools`——工具箱加了新工具，节点里自动出现，不用改插件。
 
@@ -81,6 +81,8 @@ cd server && python3 main.py
 - **自选一段**：播放范围选「自选一段」，或者在「切分线」画面上点两下（先起点、后终点，Esc 还原）。同一行沿行、同一列沿列，其余按从左到右、从上到下取中间的格子；也可以填起点终点的行列。
 - **导出**：把当前这一段导出（原大 / 2 倍 / 4 倍），画面是棋盘底时导出透明底，可以直接当游戏素材：**精灵图 PNG**（所有帧排在一张透明图里，每帧一格）或 **PNG 序列**（每帧一张透明 PNG，打包成 zip）。另有 GIF / WebP 动图、MP4 视频拿来看效果（GIF、WebP 也是透明的；MP4 不支持透明）。导出完弹出保存窗口；动图和视频用 toonflow 自带的视频引擎生成。
 - **串在线上**：右边两个出口把接进来的图片和清单原样递给下游，例如 图片 → 精灵预览 → 切帧 → 抠背景 → 精灵预览。
+
+**骨骼动作（`suiMotion/`）**：在画布上玩纸片人骨骼动画——选动作（来自工具箱管理端的动作库）、选朝向，卡片里直接预览；导出 **透明 PNG 序列**（产出 `sui/frames` 清单，可接「挑选帧」继续挑）、**精灵图 PNG**，或 **Godot 场景**（`character.tscn` + 零件图，整个文件夹拷进 Godot 4 工程就能播放、随时换零件图）。第一版用内置示例小人；「角色拆件 / 骨骼绑定」做好后接它们的产出换自己的角色。动作和参数在工具箱管理端调，节点不用改。用 `node:status` / `node:export`（`format: png|sheet|godot`）给 AI 调。
 - **节点函数（给 AI 用）**：`node:status`、`node:set`（改设置，或指定工作区里的图片）、`node:export`（导出演示）。
 
 改插件的流程：在 toonflow 里把本仓库目录打开为项目（`openProject`）→ 改 `toonflow-plugins/<名字>/src/` → 升它的 `package.json` 的 `version` → `developPlugin build` → `developPlugin install`（`path` 填 `toonflow-plugins/<名字>`）。install 需要 toonflow 窗口在前台、并且没有别的被遮住的页面连着（比如用完的浏览器页面先关掉），否则会超时。
