@@ -58,7 +58,7 @@ cd server && python3 main.py
 
 ## toonflow 节点插件
 
-`toonflow-plugins/` 里是三个 toonflow 节点插件：`suiToolbox`（素材工具箱）、`suiPreview`（精灵预览）和 `suiMotion`（骨骼动作）。
+`toonflow-plugins/` 里有五个 toonflow 节点插件：`suiToolbox`（素材工具箱）、`suiPreview`（精灵预览），以及做角色动作的三件套 `suiParts`（角色拆件）→ `suiRig`（骨骼绑定）→ `suiMotion`（骨骼动作）。
 
 **素材工具箱（`suiToolbox/`）**：在 toonflow 画布上拖出「素材工具箱」节点，选工具、调参数、点运行，节点直接调本机工具箱接口（`http://127.0.0.1:8898`），结果存回 toonflow 项目。工具清单、上传格、参数表单都来自 `/api/tools`——工具箱加了新工具，节点里自动出现，不用改插件。
 
@@ -82,8 +82,13 @@ cd server && python3 main.py
 - **导出**：把当前这一段导出（原大 / 2 倍 / 4 倍），画面是棋盘底时导出透明底，可以直接当游戏素材：**精灵图 PNG**（所有帧排在一张透明图里，每帧一格）或 **PNG 序列**（每帧一张透明 PNG，打包成 zip）。另有 GIF / WebP 动图、MP4 视频拿来看效果（GIF、WebP 也是透明的；MP4 不支持透明）。导出完弹出保存窗口；动图和视频用 toonflow 自带的视频引擎生成。
 - **串在线上**：右边两个出口把接进来的图片和清单原样递给下游，例如 图片 → 精灵预览 → 切帧 → 抠背景 → 精灵预览。
 
-**骨骼动作（`suiMotion/`）**：在画布上玩纸片人骨骼动画——选动作（来自工具箱管理端的动作库）、选朝向，卡片里直接预览；导出 **透明 PNG 序列**（产出 `sui/frames` 清单，可接「挑选帧」继续挑）、**精灵图 PNG**，或 **Godot 场景**（`character.tscn` + 零件图，整个文件夹拷进 Godot 4 工程就能播放、随时换零件图）。第一版用内置示例小人；「角色拆件 / 骨骼绑定」做好后接它们的产出换自己的角色。动作和参数在工具箱管理端调，节点不用改。用 `node:status` / `node:export`（`format: png|sheet|godot`）给 AI 调。
 - **节点函数（给 AI 用）**：`node:status`、`node:set`（改设置，或指定工作区里的图片）、`node:export`（导出演示）。
+
+**角色拆件（`suiParts/`）**：把一张「零件图」切成角色的零件。零件图 = 同一个朝向的角色零件排在一张图里（头、头饰、身体、手臂、腿、下摆、武器各占一格），可以让 AI 生成。填列数、行数、朝向，点「切出零件」：节点调工具箱的「切帧」切出来，原图不是透明底再调「抠背景」去掉底色，每个零件存成一张透明 PNG，并按「头、头饰、身体、手臂、腿、下摆、武器」的顺序先认一遍（认错了在下拉里改）。产出「零件包」（`assets/<节点ID>/parts.json`），接给「骨骼绑定」。用 `node:status` 给 AI 调。
+
+**骨骼绑定（`suiRig/`）**：把零件装到骨架上。接一个或几个「零件包」（每个朝向一个包），卡片里按朝向预览角色站着的样子；每个零件两根滑杆——「大小」「位置」（沿着它那根骨头前后挪：头饰往下压到头上、武器挪到手上…）。零件图自动裁掉透明边、按骨头长度缩放，所以 AI 生成的图不用管分辨率和留白；要求是透明底、竖着画、朝右。不用点保存：零件或滑杆一变，产出「角色」（`assets/<节点ID>/rig.json`）就自动重写，接给「骨骼动作」。不需要开着工具箱。
+
+**骨骼动作（`suiMotion/`）**：在画布上玩纸片人骨骼动画——接上「角色」就是自己的角色（没接时是内置示例小人）；选动作（来自工具箱管理端的动作库）、选八个朝向之一，卡片里直接预览；导出 **透明 PNG 序列**（产出 `sui/frames` 清单，可接「挑选帧」继续挑）、**精灵图 PNG**，或 **Godot 场景**（`character.tscn` + 零件图，整个文件夹拷进 Godot 4 工程就能播放、随时换零件图；只导出「朝右」这一套）。角色里没有的朝向，画面上会写「『下』还没有零件图」，回「角色拆件」切一份。动作和参数在工具箱管理端调，节点不用改。用 `node:status` / `node:export`（`format: png|sheet|godot`）给 AI 调。
 
 改插件的流程：在 toonflow 里把本仓库目录打开为项目（`openProject`）→ 改 `toonflow-plugins/<名字>/src/` → 升它的 `package.json` 的 `version` → `developPlugin build` → `developPlugin install`（`path` 填 `toonflow-plugins/<名字>`）。install 需要 toonflow 窗口在前台、并且没有别的被遮住的页面连着（比如用完的浏览器页面先关掉），否则会超时。
 
@@ -102,7 +107,7 @@ cd server && python3 main.py
 换电脑或重装 toonflow 后恢复：
 
 1. 克隆本仓库，按上面「启动」把工具箱跑起来。
-2. 把 `toonflow-plugins/*/build/*.umd.js` 这两个文件复制到 toonflow 的 `data/nodes/`，重启 toonflow。也可以在 toonflow 里把本仓库目录打开为项目，对每个插件执行一次 `developPlugin install`。
+2. 把 `toonflow-plugins/*/build/*.umd.js` 这些文件复制到 toonflow 的 `data/nodes/`，重启 toonflow。也可以在 toonflow 里把本仓库目录打开为项目，对每个插件执行一次 `developPlugin install`。
 
 
 ## AI 调用示例
@@ -138,7 +143,7 @@ curl -s -X POST http://127.0.0.1:8898/api/library/parts/p-1a2b3c/image -F view=�
 curl -s -X POST http://127.0.0.1:8898/api/library/save -H 'content-type: application/json' -d '{"collection":"tools","item":{"id":"sheet-cut","defaults":{"cols":6}}}'
 ```
 
-素材库的自检：`python3 server/library.py`、`node server/test/rig-engine.check.mjs`。骨骼场景能不能直接给 Godot 用：`bash server/test/godot-spike/run.sh`（要装了 Godot 4；不在默认位置用 `GODOT=...` 指路）。
+素材库的自检：`python3 server/library.py`、`node server/test/rig-engine.check.mjs`。导出的 Godot 场景对不对：`bash server/test/godot-export/run.sh`——用插件里真正的导出代码写场景，让 Godot 4 加载后逐帧量关节和零件的位置，和预览引擎比（要装了 Godot 4 和 Pillow；不在默认位置用 `GODOT=...` 指路）。插件里那几份引擎拷贝是否同步：`node toonflow-plugins/suiMotion/test/sync.check.mjs`。
 
 ## 结构
 
@@ -151,7 +156,7 @@ server/
 ├── tools/         # 工具实现（纯函数，从游戏项目迁移）
 ├── library.py     # 素材库 + 工具设置：动作库 / 零件库 / 骨架模板 / 工具的存盘和接口（字段清单 COLLECTIONS 在这里）
 ├── data/library/  # 素材库的数据、零件图、工具设置（wfm 的数据，不进 git；第一次运行按默认内容生成）
-├── test/          # 自检：前端纯逻辑（node server/test/rig-engine.check.mjs）；godot-spike/ 程序写出的骨骼场景给 Godot 加载播放（bash …/run.sh）
+├── test/          # 自检：前端纯逻辑（node server/test/rig-engine.check.mjs）；godot-export/ 导出的骨骼场景让 Godot 加载、逐帧核对（bash …/run.sh）
 └── static/        # 网页前端（原生 HTML/JS，零构建）；admin.html 管理端，js/rig-engine.js 骨骼预览引擎
 uploads/           # 上传暂存（按 job 分目录）
 output/            # 处理结果（按 job 分目录）
@@ -161,5 +166,7 @@ toonflow-plugins/  # toonflow 节点插件：suiToolbox 素材工具箱、suiPre
 新工具加入方式：`tools/` 放实现 → `tool_defs/` 放一个定义文件（`slots` 写清要准备几份素材、`outputs` 写清会输出什么、`params` 表单 schema（select / number / checkbox / text / color / files 文件挑选，格式见 `tools_registry.py` 顶部注释）→ 重启后接口、网页上传格、toonflow 的「素材工具箱」节点自动出现，零路由代码。定义文件末尾带一个 `selfcheck()`，`python server/tool_defs/<文件>.py` 直接跑。
 
 一条完整的线（每个工具只做一步）：**切帧 → 挑选帧（去掉空白格、排顺序）→ 抠背景 →（裁透明边）→ 帧对齐 → 帧插值**。
+
+做角色动作的线：**拆件图（一个朝向一张，可以让 AI 生成）→ 角色拆件 → 骨骼绑定 → 骨骼动作**，导出 PNG 序列 / 精灵图 / Godot 场景。
 
 AI 调「挑选帧」：文件按顺序上传，`params` 里 `order` 是要留下的文件序号（从 0 数，按留下的顺序排列，重复和越界的忽略）；不传 = 全部按原顺序。例：`-F 'params={"order":[2,0,4],"skip_blank":true}'`

@@ -16,4 +16,10 @@ for (const m of Object.values(motions)) for (let dir = 0; dir < 360; dir += 45) 
   if (a !== b) { console.error(`不同步: ${m.base} dir=${dir} u=${u}`); process.exit(1); }
   checked++;
 }
+// suiRig 里也有同一份引擎和「贴真实零件图」的画法，两边必须一字不差（改了一边就整份拷过去）
+for (const f of ["rig-engine.ts", "rigged.ts"]) {
+  if (readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8") !== readFileSync(new URL(`../../suiRig/src/${f}`, import.meta.url), "utf8")) {
+    console.error(`suiRig/src/${f} 和 suiMotion/src/${f} 不一样，拷一份过去`); process.exit(1);
+  }
+}
 console.log(`引擎副本同步检查通过：${checked} 组 pose/joints 完全一致`);

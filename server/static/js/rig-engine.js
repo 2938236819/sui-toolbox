@@ -1,7 +1,7 @@
 // 纸片人骨骼预览引擎：一份「动作数据」+ 一个朝向 → 画出一帧像素小人。
 // 管理端的动作预览用它；toonflow 的骨骼节点用同一份逻辑的拷贝（改了这里要同步过去，检查：node server/test/rig-engine.check.mjs）。
 // 约定：角度 0 = 肢体垂直向下，正数 = 往身体前方摆；朝向 0 = 朝右，90 = 朝镜头（下），180 = 朝左，270 = 背对镜头（上）。
-// 现在小人的零件是代码画的示意；接上真实零件图之后，这里换成「按关节点贴图」。
+// 这里只管骨架和代码画的示意小人；贴真实零件图的画法在 toonflow 插件的 rigged.ts 里，用的也是这里的关节点。
 export const W = 96, H = 112;
 export const DIRS = [["右", 0], ["右下", 45], ["下", 90], ["左下", 135], ["左", 180], ["左上", 225], ["上", 270], ["右上", 315]];
 
@@ -60,9 +60,11 @@ export function joints(P, dir) {
     return { x: o.x + l * Lx + f * Fx, y: o.y + Math.cos(a * DEG) * c * len, z: o.z + l * Lz + f * Fz };
   };
   const hip = at(0, P.hipY, 0), lr = P.lean * DEG, neck = at(0, hip.y - 22 * Math.cos(lr), 22 * Math.sin(lr));
-  const hr = P.lean * 0.4 * DEG + P.head * DEG, headC = at(0, neck.y - 8.5 * Math.cos(hr), 8.5 * Math.sin(hr));
+  const hr = P.lean * 0.4 * DEG + P.head * DEG, headC = at(0, neck.y - 8.5 * Math.cos(hr), 22 * Math.sin(lr) + 8.5 * Math.sin(hr)); // 头长在脖子上
   const wN = w(11, 8), wH = w(9, 7), sh = wN / 2 - 0.6, hw = wH / 2 - 1.6;
-  const shN = at(sh, neck.y + 3, 0), shF = at(-sh, neck.y + 3.3, 0), hipN = at(hw, hip.y + 1, 0), hipF = at(-hw, hip.y + 1.3, 0);
+  // 肩膀长在身子上：身子比站姿多倾多少，肩膀就绕腰跟着转多少（只挪位置，不改变「近侧 / 远侧」的判断）
+  const t = lr - REST.lean * DEG, up = 22 * Math.cos(REST.lean * DEG), shoulder = (lat, d) => ({ ...at(lat, hip.y - (up - d) * Math.cos(t), (up - d) * Math.sin(t)), z: lat * Lz });
+  const shN = shoulder(sh, 3), shF = shoulder(-sh, 3.3), hipN = at(hw, hip.y + 1, 0), hipF = at(-hw, hip.y + 1.3, 0);
   const elN = go(shN, P.nArm, 9, 11), elF = go(shF, P.fArm, -9, 11), knN = go(hipN, P.nThigh, 2, 18), knF = go(hipF, P.fThigh, -2, 18);
   const anN = go(knN, P.nThigh - P.nFlex, 2, 17), anF = go(knF, P.fThigh - P.fFlex, -2, 17);
   return { Fx, Fz, Lx, Lz, w, wN, wH, hip, hipN, hipF, neck, headC, shN, shF, elN, elF, knN, knF, anN, anF,
@@ -176,12 +178,12 @@ function fx(ctx, P, J, u, base) { // 特效画在像素化之后，所以可以�
     for (let i = 0; i < 3; i++) { const a = u * TAU * 3 + (i * TAU) / 3; ctx.fillRect(h.x + Math.cos(a) * 7 - 0.5, h.y + Math.sin(a) * 7 - 0.5, 1, 1); }
   }
 }
-function crisp(ctx) { // 半透明的边角一律归成「有 / 没有」，才是像素画的硬边
+export function crisp(ctx) { // 半透明的边角一律归成「有 / 没有」，才是像素画的硬边
   const img = ctx.getImageData(0, 0, W, H), d = img.data;
   for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 128 ? 0 : 255;
   ctx.putImageData(img, 0, 0);
 }
-function ground(ctx, shift) { // 地面和几个小石子；走路时石子往后退
+export function ground(ctx, shift) { // 地面和几个小石子；走路时石子往后退
   ctx.fillStyle = "#2b2b34"; ctx.fillRect(14, 101, 68, 1);
   ctx.fillStyle = "#45454f";
   for (let i = 0; i < 6; i++) { const x = 14 + (((i * 13 + shift) % 68) + 68) % 68; ctx.fillRect(Math.round(x), 103, 2, 1); }

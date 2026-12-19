@@ -13,6 +13,11 @@
         <button v-if="conn.kind !== 'ok'" class="sui__link nodrag" type="button" @click="connect">重试</button>
       </div>
 
+      <div class="sui__row sui__rig" :data-k="rigState">
+        <span class="sui__label">角色</span>
+        <span class="sui__rigText">{{ rigText }}</span>
+      </div>
+
       <template v-if="motions.length">
         <div class="sui__row">
           <span class="sui__label">动作</span>
@@ -32,7 +37,7 @@
         </label>
 
         <canvas ref="stage" class="sui__stage nodrag" width="96" height="112"></canvas>
-        <div class="sui__meta nodrag">{{ motion ? `${motion.name} · ${motion.params.dur} 秒 · 导出 ${frameCount} 帧` : "选一个动作" }}</div>
+        <div class="sui__meta nodrag">{{ motion ? `${motion.name} · ${motion.params.dur} 秒 · 导出 ${frameCount} 帧` : "选一个动作" }}{{ rig && !hasView(dir) ? " · 这个朝向还没有零件图，导不出" : "" }}</div>
 
         <div class="sui__btns nodrag">
           <el-button class="sui__export" type="primary" size="small" :loading="running === 'png'" @click="exportSeq().catch(() => {})">PNG 序列</el-button>
@@ -55,11 +60,12 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { ElButton, ElMessage, ElOption, ElSelect, ElSwitch } from "element-plus";
 import { IconBone } from "@tabler/icons-vue";
-import { nodeSkeleton, useNode, z } from "@toonflow/nodes-scaffold/runtime";
+import { nodeSkeleton, useNode, useNodeInputs, z } from "@toonflow/nodes-scaffold/runtime";
 import Thumb from "./Thumb.vue";
 import { canvas, lendHandles } from "./canvas";
-import { DIRS, draw } from "./rig-engine";
-import { buildScene, partCanvas } from "./godot";
+import { DIRS, draw, crisp, ground } from "./rig-engine";
+import { buildScene, partCanvas, sceneRigged } from "./godot";
+import { type Rig, type Slot, type Img, drawRigged, loadImg, viewFor } from "./rigged";
 
 /**
  * toonflow 节点：骨骼动作。动作、参数从工具箱素材库（/api/library）读出来——管理端改了动作，这里马上用新的。
@@ -74,6 +80,7 @@ defineOptions({
   inheritAttrs: false,
   icon: IconBone,
   handles: [
+    { id: "in", type: "target", dataType: ["FILE"], label: "角色" }, // 接「骨骼绑定」的产出：用自己的角色；不接 = 内置示例小人
     { id: "out", type: "source", dataType: "IMAGE", label: "第一帧" },
     { id: "frames", type: "source", dataType: "FILE", label: "序列清单" },
   ],
@@ -123,15 +130,53 @@ async function connect() {
 watch(api, () => connect());
 const connTitle = computed(() => (conn.value.kind === "ok" ? `工具箱地址：${api.value}（在 toonflow 的 设置 → 插件 → 骨骼动作 → 配置 里改）` : conn.value.text));
 const motion = computed(() => motions.value.find(m => m.id === motionId.value));
+
+// ---- 角色：接了「骨骼绑定」就用绑定好的角色（真实零件图），没接用内置示例小人 ----
+const { getTargetValues } = useNodeInputs();
+const rig = ref<Rig | null>(null);
+const rigState = ref<"none" | "loading" | "ready" | "error">("none");
+const rigError = ref("");
+const imgs = new Map<string, Img>();
+const read = (url: string) => files.getWorkspaceFiles().read(url) as Promise<ArrayBuffer>;
+const rigUrl = computed(() => { try { return String(getTargetValues(id, "in")[0]?.value?.url ?? ""); } catch { return ""; } });
+watch(rigUrl, async (url) => {
+  imgs.clear(); rig.value = null; rigError.value = "";
+  if (!url) { rigState.value = "none"; return; }
+  rigState.value = "loading";
+  try {
+    const data = await files.getWorkspaceFiles().readJson<Rig>(url);
+    if (!data?.views) throw new Error("接过来的不是角色（要接「骨骼绑定」的「角色」出口）");
+    for (const parts of Object.values(data.views)) for (const p of Object.values(parts ?? {})) if (p && !imgs.has(p.url)) imgs.set(p.url, await loadImg(read, p.url));
+    rig.value = data; rigState.value = "ready";
+  } catch (error) {
+    rigState.value = "error"; rigError.value = String((error as Error).message ?? error).replace(/^\w*Error: /, "");
+  }
+}, { immediate: true });
+const rigText = computed(() => ({ none: "内置示例小人 · 接上「骨骼绑定」就能用自己的角色", loading: "正在读零件图…", error: `角色读不出来：${rigError.value}`, ready: `自己的角色 · ${Object.keys(rig.value?.views ?? {}).join("、")}` }[rigState.value]));
+const dirName = (d: number) => DIRS.find(([, x]) => x === d)?.[0] ?? "";
+const hasView = (d: number) => !rig.value || !!rig.value.views[viewFor(d).view];
 const FPS = 12;
 const frameCount = computed(() => (motion.value ? Math.max(2, Math.min(96, Math.round(motion.value.params.dur * FPS))) : 0));
 
 // ---- 预览：一直循环播 ----
 const stage = ref<HTMLCanvasElement>();
 const t0 = performance.now();
+// 画一帧：有自己的角色用零件图画，没有就用示例小人。返回 false = 这个朝向没有零件图（hint = 要不要在画面上写提示）
+function paint(ctx: CanvasRenderingContext2D, m: Motion, u: number, hint = true): boolean {
+  ctx.clearRect(0, 0, 96, 112);
+  ground(ctx, 0);
+  if (rig.value) {
+    if (!drawRigged(ctx, m, u, dir.value, rig.value, (url) => imgs.get(url), { bones: bones.value })) {
+      if (hint) { ctx.fillStyle = "#e4e6ee"; ctx.font = "9px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(`「${dirName(dir.value)}」还没有零件图`, 48, 56); }
+      return false;
+    }
+    crisp(ctx);
+  } else draw(ctx, m, u, dir.value, { bones: bones.value });
+  return true;
+}
 function loop(now: number) {
   const c = stage.value, m = motion.value;
-  if (c && m) draw(c.getContext("2d")!, m, ((now - t0) / 1000 / m.params.dur) % 1, dir.value, { bones: bones.value });
+  if (c && m) paint(c.getContext("2d")!, m, ((now - t0) / 1000 / m.params.dur) % 1);
   requestAnimationFrame(loop);
 }
 
@@ -141,7 +186,7 @@ const processing = computed(() => (running.value ? { text: "导出中…" } : fa
 const frameCanvas = (m: Motion, u: number) => {
   const c = document.createElement("canvas");
   c.width = 96; c.height = 112;
-  draw(c.getContext("2d")!, m, u, dir.value);
+  if (!paint(c.getContext("2d")!, m, u, false)) throw new Error(`「${dirName(dir.value)}」还没有零件图：到「角色拆件」里切一份这个朝向的`);
   return c;
 };
 const ws = () => files.getWorkspaceFiles();
@@ -206,13 +251,28 @@ async function exportGodot() {
   if (conn.value.kind !== "ok") throw new Error("工具箱没连上");
   running.value = "godot";
   try {
-    const { text } = buildScene(m, FPS);
     const root = `assets/${id}/godot`;
-    const folder = `${root}/motion_${m.id}`;
-    for (const d of ["assets", `assets/${id}`, root, folder]) await ws().mkdir(d).catch(() => {});
-    for (const p of ["body", "head", "arm_u", "arm_f", "leg_t", "leg_s", "weapon"]) {
-      const blob: Blob = await new Promise((resolve, reject) => partCanvas(p).toBlob(b => b ? resolve(b) : reject(new Error("画不出这张零件图")), "image/png"));
-      await ws().write(`${folder}/part_${p}.png`, await blob.arrayBuffer());
+    let folder = "", text = "";
+    if (rig.value) { // 自己的角色：第一版只用「朝右」这一套零件图
+      const parts = rig.value.views["右"];
+      if (!parts) throw new Error("Godot 场景第一版只用朝右的零件图：到「角色拆件」里切一份朝右的");
+      folder = `${root}/rig_${m.id}`;
+      const used: Parameters<typeof sceneRigged>[1] = {};
+      for (const [slot, p] of Object.entries(parts) as [Slot, { url: string; scale?: number; shift?: number }][]) {
+        const im = imgs.get(p.url); if (!im) throw new Error("零件图还没读进来，等一下再导出");
+        used[slot] = { ...p, im };
+      }
+      for (const d of ["assets", `assets/${id}`, root, folder]) await ws().mkdir(d).catch(() => {});
+      for (const [slot, p] of Object.entries(parts)) await ws().write(`${folder}/part_${slot}.png`, await read(p.url));
+      text = sceneRigged(m, used, FPS).text;
+    } else { // 内置示例小人
+      folder = `${root}/motion_${m.id}`;
+      text = buildScene(m, FPS).text;
+      for (const d of ["assets", `assets/${id}`, root, folder]) await ws().mkdir(d).catch(() => {});
+      for (const p of ["body", "head", "arm_u", "arm_f", "leg_t", "leg_s", "weapon"]) {
+        const blob: Blob = await new Promise((resolve, reject) => partCanvas(p).toBlob(b => b ? resolve(b) : reject(new Error("画不出这张零件图")), "image/png"));
+        await ws().write(`${folder}/part_${p}.png`, await blob.arrayBuffer());
+      }
     }
     const sceneUrl = `${folder}/character.tscn`;
     await ws().write(sceneUrl, text);
@@ -233,6 +293,7 @@ nodeTools.register({
     api: api.value, connected: conn.value.kind === "ok", error: conn.value.kind === "error" ? conn.value.text : "",
     motions: motions.value.map(m => ({ id: m.id, name: m.name, dur: m.params.dur })),
     motion: motionId.value, dir: dir.value, results: results.value.map(m => m.url),
+    rig: rigState.value === "ready" ? Object.keys(rig.value?.views ?? {}) : rigState.value,
   }),
 });
 nodeTools.register({
@@ -293,7 +354,10 @@ onMounted(() => { connect(); requestAnimationFrame(loop); });
 }
 .sui__link { cursor: pointer; color: inherit; font-weight: 600; }
 .sui__row { display: flex; align-items: center; gap: 6px; }
-.sui__label { flex: none; width: 44px; color: var(--el-text-color-secondary); }
+.sui__label { flex: none; width: 50px; white-space: nowrap; color: var(--el-text-color-secondary); } /* 「显示骨架」四个字不折行 */
+.sui__rigText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-text-color-secondary); }
+.sui__rig[data-k="ready"] .sui__rigText { color: var(--el-color-success); }
+.sui__rig[data-k="error"] .sui__rigText { color: var(--el-color-danger); }
 .sui__ctl { flex: 1; min-width: 0; }
 .sui__check { cursor: pointer; }
 .sui__stage {

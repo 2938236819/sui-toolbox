@@ -13,9 +13,9 @@ __pycache__/
 # 素材库：动作、零件的内容和零件图是 wfm 的数据，第一次运行时按 server/library.py 里的默认内容生成
 /server/data/
 
-# server/test/godot-spike 是个一次性的 Godot 小工程：图片、场景、导入缓存都是跑 make.py 和 Godot 生成的，只留三个源文件和 run.sh
-/server/test/godot-spike/*
-!/server/test/godot-spike/make.py
-!/server/test/godot-spike/check.gd
-!/server/test/godot-spike/project.godot
-!/server/test/godot-spike/run.sh
+# server/test/godot-export 是个一次性的 Godot 小工程：场景、零件图、导入缓存都是跑 make.mjs 和 Godot 生成的，只留四个源文件
+/server/test/godot-export/*
+!/server/test/godot-export/make.mjs
+!/server/test/godot-export/check.gd
+!/server/test/godot-export/project.godot
+!/server/test/godot-export/run.sh

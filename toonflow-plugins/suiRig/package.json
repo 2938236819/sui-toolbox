@@ -1,0 +1,7 @@
+{
+  "name": "sui-rig-node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "骨骼绑定的 toonflow 节点：把零件装到骨架上、调大小位置，输出角色"
+}
