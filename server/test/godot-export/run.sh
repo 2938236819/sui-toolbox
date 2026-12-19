@@ -13,7 +13,7 @@ rm -f ./*.tscn ./*.png ./*.import out.txt  # 每次从头生成，免得上次�
 node make.mjs || { echo "写场景失败"; exit 1; }
 # 零件图随便画一张纯色的：检查的是关节和枢轴的位置，不看画面
 python3 -c "import sys; from PIL import Image; im = Image.new('RGBA', (160, 160), (200, 120, 60, 255)); [im.save('part_' + n + '.png') for n in sys.argv[1:]]" \
-  head hair body arm leg hem weapon leg_t leg_s arm_u arm_f || { echo "生成零件图失败（要装 Pillow：pip install pillow）"; exit 1; }
+  head backhair hair body arm leg hem belt weapon leg_t leg_s arm_u arm_f || { echo "生成零件图失败（要装 Pillow：pip install pillow）"; exit 1; }
 
 # 跑 Godot：输出写进 out.txt；60 秒还没完就结束掉，免得卡住
 run() { ( "$GODOT" --headless --path "$HERE" "$@" > out.txt 2>&1 & pid=$!; ( sleep 60; kill "$pid" 2>/dev/null ) & w=$!; wait "$pid"; r=$?; kill "$w" 2>/dev/null; exit "$r" ); }

@@ -1,6 +1,6 @@
 {
   "name": "sui-parts-node",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "角色拆件的 toonflow 节点：把拆件图切成零件、认出部位，输出零件包"

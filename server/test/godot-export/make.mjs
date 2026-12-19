@@ -17,7 +17,8 @@ const IDLE = { base: "idle", params: { amp: 1 } };
 const im = (w, h, big = 2, bx = 0, by = 0) => ({ w, h, k: 1 / big, bx, by, ow: w * big, oh: h * big }); // big = 原图是缩小后的几倍
 const PARTS = {
   head: { url: "", scale: 1.6, im: im(14, 16) }, hair: { url: "", im: im(10, 12, 1, 3, 2) }, body: { url: "", im: im(12, 30) },
-  arm: { url: "", im: im(5, 44, 2, 2) }, leg: { url: "", im: im(6, 70) }, hem: { url: "", im: im(20, 10, 1) }, weapon: { url: "", im: im(5, 40) },
+  arm: { url: "", im: im(5, 44, 2, 2) }, leg: { url: "", im: im(6, 70) }, hem: { url: "", im: im(20, 24, 1) }, belt: { url: "", im: im(14, 22, 1, 0, 3) }, weapon: { url: "", im: im(5, 40) },
+  backhair: { url: "", im: im(16, 30, 2, 1, 2) },
 };
 
 if (!process.argv.includes("--check")) {
@@ -32,20 +33,29 @@ if (!process.argv.includes("--check")) {
     leg_n_t: ["hipN", "knN"], leg_n_s: ["knN", "anN"], leg_f_t: ["hipF", "knF"], leg_f_s: ["knF", "anF"],
   };
   // 零件在站姿下该是什么样（照预览 rigged.ts 的摆法）：枢轴 p、画出来多宽 w、底边中点 b
-  const FIT = { leg: 38.5, arm: 21, hem: 7, body: 22, head: 13, hair: 13 * PARTS.hair.im.h / PARTS.head.im.h, weapon: 22 }; // 整张图在画布上对应多长
+  const tall = ({ h, w }) => h > 1.5 * w;
+  // 整张图在画布上画多长：竖长的图 = 长的（长裙到脚踝上方、长发到腰下、长飘带），横宽的图 = 短的；腰带按宽度算（见 shapeOf）
+  const FIT = { leg: 38.5, arm: 21, body: 22, head: 13, weapon: 22,
+    backhair: tall(PARTS.backhair.im) ? 28 : 12, hair: tall(PARTS.hair.im) ? 16 : 9, hem: PARTS.hem.im.h > PARTS.hem.im.w ? 33 : 7, belt: 0 };
   const CUT = { leg: 18 / 38.5, arm: 11 / 21 }, JOINTS = { leg: { near: ["hipN", "knN", "anN"], far: ["hipF", "knF", "anF"] }, arm: { near: ["shN", "elN", "haN"], far: ["shF", "elF", "haF"] } };
   const unit = (a, b) => { const x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
   const rest = engine.joints(engine.pose(IDLE, 0), 0), along = (p, q, len) => { const d = unit(p, q); return { x: p.x + d.x * len, y: p.y + d.y * len }; };
   const shapeOf = (name) => {
-    const [slot, side, piece] = name.split("_"), { w, h } = PARTS[slot].im, width = w * FIT[slot] / h * (PARTS[slot].scale ?? 1);
+    const [slot, side, piece] = name.split("_"), { w, h } = PARTS[slot].im;
+    // 腰带：宽度接着身体的腰（比身体的腰宽一点），高度跟着图的比例
+    if (slot === "belt") FIT.belt = h * 1.25 * (PARTS.body.im.w * 22 / PARTS.body.im.h) / w;
+    const width = w * FIT[slot] / h * (PARTS[slot].scale ?? 1);
     if (side) { // 手臂、腿：一张图切两段，上半段从 [0] 长到 [1]（切点），下半段从 [1] 长到 [2]；枢轴在各自那段的顶边
       const [a, b, c] = JOINTS[slot][side].map((j) => rest[j]), cut = Math.round(h * CUT[slot]) * FIT[slot] / h;
       const [p, q, len] = piece === "up" ? [a, b, cut] : [b, c, FIT[slot] - cut];
       return { p, w: width, b: along(p, q, len) };
     }
-    // 下摆枢轴在腰、图往下长。头、身体枢轴在脖子 / 腰、图往上长；头饰和头一个比例，默认坐在头顶上；武器握在离手 3 像素处
-    const p = { hem: rest.hip, body: rest.hip, head: rest.neck, hair: along(rest.neck, rest.headC, 13 - h * FIT[slot] / h), weapon: along(rest.haN, rest.elN, 3) }[name];
-    return { p, w: width, b: name === "hem" ? { x: p.x, y: p.y + FIT.hem } : p };
+    // 裙摆、腰带：枢轴在腰、沿着身子往下长，底边在枢轴下方。头、身体枢轴在脖子 / 腰、图往上长；
+    // 头饰、后发和头一个比例、头顶对齐（后发垂在身后）；武器握在离手 3 像素处
+    const p = { hem: rest.hip, belt: rest.hip, body: rest.hip, head: rest.neck, hair: along(rest.neck, rest.headC, 13 - FIT.hair),
+      backhair: along(rest.neck, rest.headC, 13 - FIT.backhair), weapon: along(rest.haN, rest.elN, 3) }[name];
+    const up = unit(rest.hip, rest.neck), len = name === "hem" || name === "belt" ? FIT[slot] : 0;
+    return { p, w: width, b: { x: p.x - up.x * len, y: p.y - up.y * len } };
   };
   const lines = readFileSync(new URL("out.txt", import.meta.url), "utf8").split("\n");
   const bad = [], seen = new Set(), keys = {}; let worst = 0, n = 0; // keys[场景] = 已经量到第几个关键帧

@@ -3,7 +3,7 @@
 // 坐标约定（和预览引擎 rigged.ts 同一套）：零件图竖着画、朝右；关节节点的 +y 轴 = 这根骨头的方向（静止时）；
 // 骨头的「世界角度」a：0 = 朝下，正 = 朝前；节点绝对旋转 = −a，动画轨道给的是相对父关节的角度。
 import { pose, joints, PAL, O, outline, dot, seg, shoe, sword, head } from "./rig-engine.ts"; // 写全 .ts 后缀：自检脚本用 node 直接读得进来
-import type { Slot, Img } from "./rigged";
+import { partSize, type Img, type Slot } from "./rigged.ts";
 
 type Motion = { base: string; params: Record<string, number> };
 type P = Record<string, number>;
@@ -157,16 +157,20 @@ export function sceneRigged(motion: Motion, parts: RigImgs, fps = 12): { text: s
     put(`${slot}_${dark ? "far" : "near"}_up`, on[0], slot, dir(t[0], t[1]), fit, false, z, { ratio, piece: 0, dark });
     put(`${slot}_${dark ? "far" : "near"}_lo`, on[1], slot, dir(t[1], t[2]), fit, false, z + 1, { ratio, piece: 1, dark });
   };
+  // 叠放顺序和预览（rigged.ts 的 drawRigged）一样，所以 z_index 从小到大就是预览里从后往前的顺序
+  const down = dir(R.neck, R.hip), up = dir(R.neck, R.headC);
+  const size = (s: Slot) => partSize(s, parts[s]!.im), beltH = (im: Img) => (im.oh * 1.25 * (parts.body ? (parts.body.im.ow * 22) / parts.body.im.oh : 9)) / im.ow; // 腰带的宽度接着身体的腰
   limb("leg", [R.hipF, R.knF, R.anF], ["leg_f_t", "leg_f_s"], 38.5, 18 / 38.5, 8, true);
-  limb("leg", [R.hipN, R.knN, R.anN], ["leg_n_t", "leg_n_s"], 38.5, 18 / 38.5, 10, false);
-  limb("arm", [R.shF, R.elF, R.haF], ["arm_f_u", "arm_f_f"], 21, 11 / 21, 5, true);
-  put("hem", "hip", "hem", { x: 0, y: 1 }, 7, false, 20);
-  put("body", "spine", "body", dir(R.hip, R.neck), 22, true, 50);
-  const up = dir(R.neck, R.headC), unit = 13 / (parts.head?.im.h ?? parts.hair?.im.h ?? 13); // 头饰和头同一个比例，默认坐在头顶上
-  put("head", "head", "head", up, 13, true, 60);
-  if (parts.hair) put("hair", "head", "hair", up, parts.hair.im.h * unit, true, 65, { shift: 13 - parts.hair.im.h * unit });
+  limb("arm", [R.shF, R.elF, R.haF], ["arm_f_u", "arm_f_f"], 21, 11 / 21, 10, true);
+  if (parts.backhair) put("backhair", "head", "backhair", up, size("backhair"), true, 12, { shift: 13 - size("backhair") });
+  limb("leg", [R.hipN, R.knN, R.anN], ["leg_n_t", "leg_n_s"], 38.5, 18 / 38.5, 13, false);
+  if (parts.hem) put("hem", "spine", "hem", down, size("hem"), false, 20); // 裙摆在腰上，跟着身子一起倾（和预览一样），不是笔直垂下
+  put("body", "spine", "body", dir(R.hip, R.neck), size("body"), true, 50);
+  if (parts.belt) put("belt", "spine", "belt", down, beltH(parts.belt.im), false, 52);
+  put("head", "head", "head", up, size("head"), true, 60);
+  if (parts.hair) put("hair", "head", "hair", up, size("hair"), true, 65, { shift: 13 - size("hair") }); // 默认坐在头顶上
   limb("arm", [R.shN, R.elN, R.haN], ["arm_n_u", "arm_n_f"], 21, 11 / 21, 70, false);
-  if (parts.weapon) put("weapon", "arm_n_f", "weapon", dir(R.elN, R.haN), 22, true, 80, { pos: { x: R.haN.x - R.elN.x, y: R.haN.y - R.elN.y }, shift: -3 }); // 握在身前那只手里
+  if (parts.weapon) put("weapon", "arm_n_f", "weapon", dir(R.elN, R.haN), size("weapon"), true, 80, { pos: { x: R.haN.x - R.elN.x, y: R.haN.y - R.elN.y }, shift: -3 }); // 握在身前那只手里
   const text = [
     `[gd_scene load_steps=${used.length + 3} format=3]`, "",
     ...used.map((s) => `[ext_resource type="Texture2D" path="res://part_${s}.png" id="1_${s}"]`), "",

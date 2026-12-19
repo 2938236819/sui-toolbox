@@ -22,4 +22,12 @@ for (const f of ["rig-engine.ts", "rigged.ts"]) {
     console.error(`suiRig/src/${f} 和 suiMotion/src/${f} 不一样，拷一份过去`); process.exit(1);
   }
 }
+// 零件位有三处：这里（rigged.ts）、suiParts 里手抄的一份、后端的骨架模板（server/library.py 的 RIGS），必须一模一样
+const slotLine = (url, head) => readFileSync(new URL(url, import.meta.url), "utf8").match(head)[1];
+const slots = [
+  [...slotLine("../src/rigged.ts", /SLOTS: \[Slot, string\]\[\] = ([^\n]+)/).matchAll(/\["(\w+)", "([^"]+)"\]/g)],
+  [...slotLine("../../suiParts/src/index.vue", /SLOTS: \[Slot, string\]\[\] = ([^\n]+)/).matchAll(/\["(\w+)", "([^"]+)"\]/g)],
+  [...slotLine("../../../server/library.py", /"slots": \[(.+?)\],\n/s).matchAll(/\{"id": "(\w+)", "name": "([^"]+)"\}/g)],
+].map((pairs) => pairs.map((m) => `${m[1]}=${m[2]}`).join(" "));
+if (slots.some((s) => s !== slots[0])) { console.error(`零件位不一致（改了一处要三处一起改）：\n${slots.join("\n")}`); process.exit(1); }
 console.log(`引擎副本同步检查通过：${checked} 组 pose/joints 完全一致`);

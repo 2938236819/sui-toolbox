@@ -35,8 +35,9 @@ RIGS = [{
     "id": "humanoid", "name": "人形 · 8 个方向",
     "joints": ["hip", "neck", "head", "shoulder_l", "shoulder_r", "elbow_l", "elbow_r", "hand_l", "hand_r",
                "hip_l", "hip_r", "knee_l", "knee_r", "ankle_l", "ankle_r"],
-    "slots": [{"id": "head", "name": "头"}, {"id": "hair", "name": "头饰"}, {"id": "body", "name": "身体"},
-              {"id": "arm", "name": "手臂"}, {"id": "leg", "name": "腿"}, {"id": "hem", "name": "下摆"},
+    # 零件位的顺序 = 九宫格拆件图里从左到右、从上到下的顺序；要和 toonflow 插件里的 rigged.ts 一致（检查：node toonflow-plugins/suiMotion/test/sync.check.mjs）
+    "slots": [{"id": "head", "name": "头"}, {"id": "backhair", "name": "后发"}, {"id": "hair", "name": "头饰"}, {"id": "body", "name": "身体"},
+              {"id": "arm", "name": "手臂"}, {"id": "leg", "name": "腿"}, {"id": "hem", "name": "裙摆"}, {"id": "belt", "name": "腰带"},
               {"id": "weapon", "name": "武器"}],
     "views": ["右", "右下", "下", "右上", "上"],
     "mirror": {"左": "右", "左下": "右下", "左上": "右上"},
@@ -107,7 +108,11 @@ def _load(kind):
     f = DATA / f"{kind}.json"
     if not f.exists():
         _dump(kind, DEFAULTS[kind])
-    return json.loads(f.read_text("utf-8"))
+    items = json.loads(f.read_text("utf-8"))
+    if kind == "rigs" and items != DEFAULTS["rigs"]:  # 骨架模板是代码里带的、管理端只读：代码更新了（比如加了零件位），硬盘上这份跟着换
+        _dump(kind, DEFAULTS["rigs"])
+        items = DEFAULTS["rigs"]
+    return items
 
 
 def _dump(kind, items):

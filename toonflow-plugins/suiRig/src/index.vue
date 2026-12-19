@@ -113,9 +113,13 @@ watch(urls, async (list) => {
   }
 }, { immediate: true });
 
-// ---- 角色 = 零件 + 每个零件的大小位置；上游或调整一变就重写清单，下游「骨骼动作」马上跟着变 ----
+// ---- 角色 = 零件 + 每个零件的大小位置。上游或调整一变就重写一份；下游「骨骼动作」只认「地址变了」，所以每份换个文件名 ----
+let seq = 0;
 watch([state, tune], async () => {
   if (state.value !== "ready" || !rig.value) return;
+  const mine = ++seq;
+  await new Promise((resolve) => setTimeout(resolve, 250)); // 拖滑杆时攒一下，别每动一格写一份
+  if (mine !== seq || state.value !== "ready" || !rig.value) return;
   try {
     const out: Rig["views"] = {};
     for (const [v, parts] of Object.entries(rig.value.views)) {
@@ -125,7 +129,7 @@ watch([state, tune], async () => {
         out[v][slot] = { url: p.url, scale: t.scale, shift: t.shift || undefined };
       }
     }
-    const url = `assets/${id}/rig.json`;
+    const url = `assets/${id}/rig_${Date.now().toString(36)}.json`;
     for (const d of ["assets", `assets/${id}`]) await ws().mkdir(d).catch(() => {});
     await ws().write(url, JSON.stringify({ kind: "sui/rig", views: out }));
     manifest.value = url;

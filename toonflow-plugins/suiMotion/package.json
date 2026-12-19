@@ -1,6 +1,6 @@
 {
   "name": "sui-motion-node",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "骨骼动作的 toonflow 节点：接上「骨骼绑定」的角色（没接时用示例小人），选动作和朝向，预览骨骼动画，导出透明 PNG 帧 / 精灵图 / Godot 骨骼场景"
