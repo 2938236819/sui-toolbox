@@ -9,3 +9,6 @@ __pycache__/
 
 # toonflow 打开本仓库时生成的「谁在线」状态，是运行时的东西
 /.toonflowPresence/
+
+# 素材库：动作、零件的内容和零件图是 wfm 的数据，第一次运行时按 server/library.py 里的默认内容生成
+/server/data/

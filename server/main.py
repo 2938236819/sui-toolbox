@@ -16,11 +16,14 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent / "tools"))  # tool_defs 里 import 具体工具模块用
 from core import job_id, save_uploads, zip_response  # noqa: E402
 from tools_registry import REGISTRY  # noqa: E402
+from library import router as library_router  # noqa: E402  # 素材库：动作库 / 零件库 / 骨架模板
 import tool_defs  # noqa: F401,E402  # import 触发注册
 
 ROOT = Path(__file__).parent.parent
 app = FastAPI(title="素材工具箱",
-              description="游戏素材处理工具集，网页与 AI 共用。统一入口 POST /api/run/<工具id>（multipart: files[] + params JSON）")
+              description="游戏素材处理工具集，网页与 AI 共用。统一入口 POST /api/run/<工具id>（multipart: files[] + params JSON）；"
+                          "素材库 GET /api/library（动作库、零件库、骨架模板，toonflow 节点从这里读）")
+app.include_router(library_router)
 
 
 # 跨页面放行：只允许本机的其它页面（如 toonflow 里装的「素材工具箱」节点）直接调这套接口

@@ -33,6 +33,11 @@ cd server && python3 main.py
 - **外观**：右上角「外观」换底色 / 主色 / 圆角，点了立刻生效，记在浏览器里（`localStorage` 的 `sui-look`）。加主题或改默认值：`static/css/style.css` 顶部的变量 + `static/js/look.js` 的清单。
 - **动画预览**：工具定义里带 `"anim"` 的（输出是一串帧），结果区左侧直接播放，可调速、放大、分组循环；`{"loop": "参数id"}` = 默认按那个参数分组（切帧按列数，一行一个动作）。
 - **文件挑选**（「挑选帧」）：把文件放进格子后，参数区列出每一张；点一下切换留不留，留着的有顺序号，鼠标移上去用箭头挪动；没留的只是变灰、内容照样看得清；有全留、全不留、倒序、恢复原顺序。一张都不留时「开始处理」会灰掉。
+- **素材库管理**（右上角「素材库管理」，或开 `/admin.html`）：给骨骼动作节点存内容的三样东西，节点打开时来这里读，**加东西不用改插件**。
+  - 动作库：复制一个动作，拖滑杆改步幅、速度，边看边调；内置的能改名、调参数，不能删。
+  - 零件库：武器、衣服、头饰等零件，每个朝向一张透明底 PNG（点格子选图、拖图、`⌘V`）；左、左下、左上不用画。
+  - 骨架模板：只看不改；要新体型时加一份模板。
+  - 做法是「配置驱动」：每类内容在 `server/library.py` 的 `COLLECTIONS` 里有一份字段清单，管理端照清单自动生成列表和表单。加一类内容 = 加一份清单 + 一份默认数据，页面和插件都不用动。
 
 ## toonflow 节点插件
 
@@ -102,7 +107,16 @@ curl -X POST http://127.0.0.1:8898/api/run/align-frames \
 
 # 下载结果
 curl http://127.0.0.1:8898/output/<job>.zip -o result.zip
+
+# 素材库（骨骼动作节点读的内容）：整份读；保存 = 带已有编号是修改、不带是新增
+curl -s http://127.0.0.1:8898/api/library
+curl -s -X POST http://127.0.0.1:8898/api/library/save -H 'content-type: application/json' -d '{"collection":"motions","item":{"name":"潜行","base":"walk","params":{"amp":12,"arm":0}}}'
+curl -s -X POST http://127.0.0.1:8898/api/library/delete -H 'content-type: application/json' -d '{"collection":"motions","id":"m-1a2b3c"}'
+# 给零件传某个朝向的图（朝向只能是 骨架模板 views 里的：右、右下、下、右上、上）
+curl -s -X POST http://127.0.0.1:8898/api/library/parts/p-1a2b3c/image -F view=右 -F file=@sword.png
 ```
+
+素材库的自检：`python3 server/library.py`、`node server/test/rig-engine.check.mjs`。
 
 ## 结构
 
@@ -111,7 +125,10 @@ server/
 ├── main.py        # FastAPI 入口：/api/tools、/api/run/<工具id>、静态页
 ├── tool_defs/     # 工具定义（TOOL 元数据 + run 函数，import 即注册）
 ├── tools/         # 工具实现（纯函数，从游戏项目迁移）
-└── static/        # 网页前端（原生 HTML/JS，零构建）
+├── library.py     # 素材库：动作库 / 零件库 / 骨架模板的存盘和接口（字段清单 COLLECTIONS 在这里）
+├── data/library/  # 素材库的数据和零件图（wfm 的数据，不进 git；第一次运行按默认内容生成）
+├── test/          # 前端纯逻辑的自检（node server/test/rig-engine.check.mjs）
+└── static/        # 网页前端（原生 HTML/JS，零构建）；admin.html 素材库管理端，js/rig-engine.js 骨骼预览引擎
 uploads/           # 上传暂存（按 job 分目录）
 output/            # 处理结果（按 job 分目录）
 toonflow-plugins/  # toonflow 节点插件：suiToolbox 素材工具箱、suiPreview 精灵预览（src/ 源码，build/ 编译好的安装文件）
